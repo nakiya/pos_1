@@ -1,0 +1,10 @@
+.cpcache/
+target/
+.clj-kondo/
+.lsp/
+node_modules/
+resources/public/js/
+.shadow-cljs/
+.nrepl-port
+.claude/settings.local.json
+.portal/
