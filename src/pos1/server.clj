@@ -1,5 +1,6 @@
 (ns pos1.server
-  (:require [pos1.router :as router]
+  (:require [pos1.db :as db]
+            [pos1.router :as router]
             [ring.adapter.jetty :as jetty]))
 
 (defonce ^:private server (atom nil))
@@ -11,10 +12,13 @@
     (catch Exception _ nil)))
 
 (defn start!
-  [{:keys [port dev?] :or {port 3000 dev? false}}]
+  [{:keys [port dev? ds dbfile]
+    :or   {port 3000 dev? false dbfile "pos1.db"}}]
   (when @server
     (throw (ex-info "Server already running" {:port port})))
-  (let [handler (cond-> (router/app)
+  (let [ds      (or ds (db/datasource dbfile))
+        _       (db/migrate! ds)
+        handler (cond-> (router/app ds)
                   dev?
                   (as-> h
                     (if-let [wrap (resolve-wrap-reload)]

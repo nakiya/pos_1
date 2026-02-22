@@ -74,6 +74,17 @@ From the REPL (if already connected via nREPL):
 
 Do not stop the server to run tests, add deps, or reload code
 
+### E2E Testing (Playwright)
+
+Browser tests live in `e2e/` and run against an isolated server (port 3001, `pos1-e2e.db`). The database is wiped automatically on each run. The dev server and its data are never touched.
+
+```bash
+npm run e2e          # headless
+npm run e2e:headed   # visible browser
+```
+
+The `:e2e` alias in `deps.edn` starts a lightweight backend via `e2e-server/pos1/e2e_server.clj` — no shadow-cljs or test watcher, just the HTTP server. Playwright's `webServer` config handles starting and stopping it.
+
 ### Dependencies
 - Add new dependencies to `deps.edn` under `:deps` (runtime) or the appropriate alias (`:dev`, `:test`)
 - Load new deps into a running REPL with `clojure.repl.deps/add-libs` (Clojure 1.12+)

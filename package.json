@@ -1,5 +1,10 @@
 {
+  "scripts": {
+    "e2e": "npx playwright test",
+    "e2e:headed": "npx playwright test --headed"
+  },
   "devDependencies": {
+    "@playwright/test": "^1.58.2",
     "shadow-cljs": "2.28.22"
   },
   "dependencies": {
