@@ -1,98 +1,185 @@
 # Claude Guidelines for this Project
 
+
+## Feature Development Workflow
+
+The primary flow for adding features:
+
+1. **Spec** — Run `/allium <feature>` to produce an Allium
+   spec in `spec/<domain>.allium`. This defines entities,
+   surfaces, and rules that capture intent precisely.
+2. **Implement** — Use the spec to drive implementation
+   through the architecture layers below, using Mycelium
+   workflows to orchestrate the business logic.
+
+Allium specs are the source of truth for what a feature does.
+Read the existing specs (`spec/account.allium`,
+`spec/project.allium`) to understand the notation. Every
+entity, rule, and surface constraint in a spec maps directly
+to cells, workflows, and validations in the code.
+
 ## Clojure MCP
 
-If the `clojure-mcp` server is available (configured at user or project level), use its tools when working with Clojure code:
+If the `clojure-mcp` server is available, use its tools:
 
-- Use `clojure_eval` to run expressions in the live REPL to verify behavior, test functions, and explore namespaces
-- Use `clojure_edit` as a fallback when the standard Edit tool fails on Clojure files
-- Use `paren_repair` to fix unbalanced delimiters after edits
-- Use `deps_list`, `deps_grep`, `deps_read` to explore dependencies
-- Prefer verifying code changes by evaluating them in the REPL rather than just reading the source
+- `clojure_eval` — verify behavior and explore namespaces in the live REPL
+- `clojure_edit` — fallback when the standard Edit tool fails on Clojure files
+- `paren_repair` — fix unbalanced delimiters after edits
+- `deps_list`, `deps_grep`, `deps_read` — explore dependencies
+- Prefer verifying code changes by evaluating them in the REPL
 
-## Clojure Coding Guidelines
+## Coding Style
 
-### Naming
-- Use `kebab-case` for functions, vars, and namespaces
-- Use `PascalCase` for protocols and records
-- Predicates end with `?` (e.g. `valid?`, `empty?`)
-- Unsafe or mutating functions end with `!` (e.g. `reset!`, `swap!`)
-- Private vars use `defn-` or `^:private` metadata
+Follow `docs/clojure-style.md` for naming, formatting, and idioms.
 
-### Functions
-- Prefer small, pure functions with a single responsibility
-- Use destructuring in function arguments rather than repeated `get` calls
-- Avoid deeply nested expressions; use `let` to name intermediate values
-- Prefer `->` and `->>` threading macros over deeply nested calls
-- Use `juxt`, `comp`, `partial` for functional composition
-
-### Data
-- Prefer plain maps and vectors over custom types unless protocols are needed
-- Use keywords as map keys
-- Use `defrecord` or `deftype` only when you need polymorphism via protocols
-- Avoid mutable state; use atoms only at the boundaries of your system
-
-### Namespaces
-- One namespace per file; file path must match namespace name
-- Require namespaces with meaningful aliases (e.g. `[clojure.string :as str]`)
-- Avoid `:use` and `(use ...)` — always use `:require` with aliases
-- Keep the `ns` form tidy; sort requires alphabetically
-
-### Error Handling
-- Use `ex-info` with a descriptive message and a data map for exceptions
-- Prefer returning error values (e.g. `{:error ...}`) over throwing at internal boundaries
-- Only catch exceptions at system boundaries (HTTP handlers, main entry points)
-
-### Testing
-- Tests live in `test/` mirroring the `src/` structure
-- Use `clojure.test` with `deftest` and `is`
-- Test pure functions directly; use fixtures sparingly
-- Run tests via the `:test` alias: `clojure -M:test`
-- Tests must work while the dev server is running — never require stopping the server to run tests
-- Test handlers by calling them directly with request maps, not by binding to a port
-
-### Development — Single Command
-
-**The default way to run the project in dev mode:**
+## Development — Single Command
 
 ```bash
 clojure -M:dev
 ```
 
-This single command starts everything:
-1. Backend server on http://localhost:3000 with hot reload (`wrap-reload`)
-2. shadow-cljs watch for ClojureScript hot reload
-3. Test watcher that auto-runs tests on file changes in `src/` and `test/`
+Starts everything: backend on :3000 (hot reload), shadow-cljs
+watch, and a test watcher that auto-runs on file changes.
 
-**Agents and tooling must use `clojure -M:dev` as the default dev command.**
+**Never stop the server to run tests, add deps, or reload code.**
 
-From the REPL (if already connected via nREPL):
-- `(user/start)` — start all dev services
-- `(user/stop)` — stop all dev services
-- `(user/restart)` — restart all dev services
-- `(pos1.dev/run-tests)` — manually trigger a test run
+## Testing
 
-Do not stop the server to run tests, add deps, or reload code
+- Run tests: `clojure -M:test`
+- Tests live in `test/` mirroring `src/` structure
+- Test handlers by calling them directly with request maps, not by binding to a port
+- Use `clojure.test` with `deftest` and `is`; use fixtures sparingly
 
-### E2E Testing (Playwright)
+### E2E (Playwright)
 
-Browser tests live in `e2e/` and run against an isolated server (port 3001, `pos1-e2e.db`). The database is wiped automatically on each run. The dev server and its data are never touched.
+Runs against an isolated server (port 3001, `pos1-e2e.db`).
+DB wiped automatically. Dev server never touched.
 
 ```bash
 npm run e2e          # headless
 npm run e2e:headed   # visible browser
 ```
 
-The `:e2e` alias in `deps.edn` starts a lightweight backend via `e2e-server/pos1/e2e_server.clj` — no shadow-cljs or test watcher, just the HTTP server. Playwright's `webServer` config handles starting and stopping it.
+## Dependencies
 
-### Dependencies
-- Add new dependencies to `deps.edn` under `:deps` (runtime) or the appropriate alias (`:dev`, `:test`)
-- Load new deps into a running REPL with `clojure.repl.deps/add-libs` (Clojure 1.12+)
-- Do not use third-party dep loaders — use only standard Clojure tooling (`deps.edn`, `clojure.repl.deps`)
+- Add to `deps.edn` under `:deps` (runtime) or the appropriate alias
+- Load into running REPL with `clojure.repl.deps/add-libs` (Clojure 1.12+)
+- Use only standard Clojure tooling — no third-party dep loaders
 
-### Style
-- Limit line length to ~80 characters
-- Two-space indentation (no tabs)
-- One blank line between top-level forms
-- No trailing whitespace
-- Use `comment` blocks for exploratory REPL expressions, not `#_`
+## Architecture: Spec to Implementation
+
+Allium specs map to implementation layers as follows:
+- **entity** fields/constraints → SQL migration + DB functions
+- **rule** requires/ensures → Cell validation + action logic
+- **surface** provides/exposes → Workflow orchestration, Handlers, UI
+
+Work through these layers in order. Each has a single
+responsibility:
+
+| Layer    | File pattern                          | Responsibility        |
+|----------|---------------------------------------|-----------------------|
+| SQL      | `resources/migrations/`               | Schema & constraints  |
+| DB       | `src/pos1/db.clj`                     | Queries & inserts     |
+| Cell     | `src/pos1/cell/<domain>.clj`          | Single compute step   |
+| Workflow | `src/pos1/workflow/<domain>.clj`      | Orchestrate cells     |
+| Handler  | `src/pos1/handler/<domain>.clj`       | HTTP <-> workflow     |
+| Route    | `src/pos1/router.clj`                 | URL -> handler map    |
+| Event    | `src/pos1/ui/events.cljs`             | HTTP calls & state    |
+| View     | `src/pos1/ui/views.cljs`              | Reagent components    |
+| Test     | `test/pos1/<layer>/<domain>_test.clj` | Per-layer tests       |
+
+```
+UI view -> re-frame event -> HTTP POST /api/<resource>
+  -> handler (extract headers/body)
+    -> workflow (validate -> act)
+      -> cell (DB read/write)
+        -> db function (next.jdbc)
+          -> SQLite
+```
+
+## Error Recovery
+
+**Port already in use** — "Address already in use" on startup
+means a prior process is still bound to :3000. Find it with
+`lsof -ti:3000` and kill it, or choose another port.
+
+**Migration failure** — "table already exists" or constraint
+errors usually mean the SQLite file is out of sync with the
+migration set. Delete `pos1.db` and restart — it will be
+recreated from scratch. Never hand-edit the DB file.
+
+**shadow-cljs compilation error** — Check the terminal for
+the CLJS namespace and line number. Common causes: missing
+`require`, mismatched parens, or a JS interop typo. Fix the
+source file; shadow-cljs will recompile automatically.
+
+**Tests fail in the watcher** — Read the assertion output.
+The watcher reruns on every save, so fix the code and save
+again. Do not stop the server. If a test fails because of
+stale DB state, the test fixture is likely not resetting
+properly — check that it creates a fresh temp datasource.
+
+**Workflow returns `:workflow/error true`** — The `on-error`
+callback caught an exception inside a cell. The error message
+is in the `:error` key of the result map. Check the cell's
+handler function, not the workflow wiring.
+
+**Unbalanced parens after edit** — Run `paren_repair` (MCP)
+on the file. If MCP is unavailable, re-read the file and
+redo the edit with more surrounding context.
+
+## Long Tasks: Checkpointing
+
+When implementing a feature across multiple layers, use the
+todo list to track which layers are done. Verify at each
+checkpoint before moving on:
+
+1. **SQL + DB + Cell + Workflow** — run `clojure -M:test`
+   (or let the watcher catch it). All backend logic should
+   pass before writing any HTTP or UI code.
+2. **Handler + Route** — verify with `clojure_eval` or curl:
+   `curl -X POST http://localhost:3000/api/<resource> ...`
+3. **Event + View** — check the browser. Run `npm run e2e`
+   if E2E tests cover the feature.
+
+If context is getting long, write progress notes to a
+scratch file (e.g. `notes/<feature>.md`) listing completed
+layers, open questions, and next steps. Read it back at the
+start of a resumed session.
+
+## Canonical Example: "Create Account" Feature
+
+The account feature is the reference implementation. Read
+these files in order to understand the pattern for each layer:
+
+1. **SQL** — `resources/migrations/20260222000000-initial-schema.up.sql`
+   Schema with CHECK constraints, REFERENCES, defaults.
+
+2. **DB** — `src/pos1/db.clj` (`insert-account!`, `find-account-by-id`)
+   Thin wrappers around `jdbc/execute-one!`. Inserts return full rows.
+
+3. **Cells** — `src/pos1/cell/account.clj`
+   Each cell is a `defmethod` on `cell/cell-spec` with `:id`,
+   `:handler`, and `:schema` (Malli). Validation cells check
+   preconditions and enrich data; action cells perform writes.
+
+4. **Workflow** — `src/pos1/workflow/account.clj`
+   Mycelium DAG wiring cells with edges and dispatch predicates.
+   `on-error` adds `:workflow/error true` instead of throwing.
+
+5. **Handler** — `src/pos1/handler/account.clj`
+   Extract headers/body, call workflow, translate to Ring response.
+
+6. **Route** — `src/pos1/router.clj`
+   Datasource injected by `wrap-ds` middleware.
+   JSON via Muuntaja middleware.
+
+7. **UI Event** — `src/pos1/ui/events.cljs`
+   re-frame `reg-event-fx` with custom `:http` effect handler.
+
+8. **UI View** — `src/pos1/ui/views.cljs`
+   Reagent components subscribing to re-frame state.
+
+9. **Tests**
+   - Handler: `test/pos1/handler/account_test.clj` — call handler with request map
+   - Workflow: `test/pos1/workflow/account_test.clj` — call workflow with datasource
