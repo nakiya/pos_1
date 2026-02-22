@@ -163,12 +163,14 @@
       (is (= "disabled"
              (get-in resp [:body :account :status]))))))
 
-(deftest disable-admin-rejected
-  (testing "cannot disable admin account"
+(deftest disable-self-rejected
+  (testing "admin cannot disable their own account"
     (setup!)
     (let [resp (handler/disable-account-handler
                  (req {} (admin-account) {:id "1"}))]
-      (is (= 400 (:status resp))))))
+      (is (= 400 (:status resp)))
+      (is (= "Cannot disable your own account"
+             (get-in resp [:body :error]))))))
 
 ;; ==========================================================
 ;; PUT /api/accounts/:id/enable

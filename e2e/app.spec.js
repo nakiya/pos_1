@@ -214,6 +214,27 @@ test.describe('POS1 E2E', () => {
     await expect(adminRow.locator('button')).toHaveCount(0);
   });
 
+  test('API rejects admin self-disable', async ({ page }) => {
+    await loginAsAdmin(page);
+
+    // Bypass UI — call the API directly to disable the admin's
+    // own account (id=1). The backend must reject this.
+    const resp = await page.evaluate(async () => {
+      const token = localStorage.getItem('session-token');
+      const r = await fetch('/api/accounts/1/disable', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token,
+        },
+      });
+      return { status: r.status, body: await r.json() };
+    });
+
+    expect(resp.status).toBe(400);
+    expect(resp.body.error).toBe('Cannot disable your own account');
+  });
+
   // --- Projects ---
 
   test('navigates to projects page', async ({ page }) => {

@@ -139,6 +139,10 @@
                   (assoc data
                     :error "Account is not active")
 
+                  (= admin-id account-id)
+                  (assoc data
+                    :error "Cannot disable your own account")
+
                   (= "admin" (:role account))
                   (assoc data
                     :error "Cannot disable admin accounts")

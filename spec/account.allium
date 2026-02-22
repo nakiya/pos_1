@@ -109,6 +109,7 @@ rule DisableAccount {
     when: DisableAccount(account)
     requires: account.status = active
     requires: account.role != admin
+    requires: account != admin           -- cannot disable yourself
 
     ensures: account.status = disabled
 }

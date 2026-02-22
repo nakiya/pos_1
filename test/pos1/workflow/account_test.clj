@@ -198,11 +198,31 @@
         (is (= "Account is not active"
                (:error result)))))))
 
+(deftest disable-self-rejected
+  (with-mock-db
+    (testing "admin cannot disable their own account"
+      (setup!)
+      (wf/create-account!
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
+      ;; admin (id=1) tries to disable themselves
+      (let [result (wf/disable-account! ds 1 1)]
+        (is (error? result))
+        (is (= "Cannot disable your own account"
+               (:error result)))))))
+
 (deftest disable-admin-rejected
   (with-mock-db
     (testing "cannot disable admin account"
       (setup!)
-      (let [result (wf/disable-account! ds 1 1)]
+      ;; Use mock to create a second admin-role account for
+      ;; testing the role guard independently of self-disable
+      (swap! state assoc-in [:accounts 99]
+             {:id 99 :name "Admin2" :email "admin2@test.com"
+              :role "admin" :status "active"
+              :created-at "2026-01-01T00:00:00Z"
+              :created-by nil})
+      (let [result (wf/disable-account! ds 1 99)]
         (is (error? result))
         (is (= "Cannot disable admin accounts"
                (:error result)))))))
