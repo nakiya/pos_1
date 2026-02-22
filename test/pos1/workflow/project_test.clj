@@ -119,6 +119,12 @@
                      (= "active" (:status %))))
        (sort-by :id)))
 
+(defn- mock-insert-balance-sheet! [_ds {:keys [project-id]}]
+  (let [now (.toString (java.time.Instant/now))]
+    {:id         project-id
+     :project-id project-id
+     :created-at now}))
+
 (defmacro with-mock-db [& body]
   `(do
      (reset-state!)
@@ -140,7 +146,9 @@
         db/update-membership-status!
         mock-update-membership-status!
         db/list-project-memberships
-        mock-list-project-memberships]
+        mock-list-project-memberships
+        db/insert-balance-sheet!
+        mock-insert-balance-sheet!]
        ~@body)))
 
 ;; ----- helpers -----

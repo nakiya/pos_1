@@ -69,32 +69,60 @@
     (reset! running false)))
 
 ;; -----------------------------------------------------------
+;; CSS watcher (Tailwind CLI)
+;; -----------------------------------------------------------
+
+(defn- start-css-watcher! []
+  (let [out-dir (io/file "resources/public/css")]
+    (.mkdirs out-dir)
+    (let [proc (-> (ProcessBuilder.
+                     ["npx" "@tailwindcss/cli"
+                      "-i" "src/app.css"
+                      "-o" "resources/public/css/app.css"
+                      "--watch"])
+                   (.inheritIO)
+                   (.start))]
+      proc)))
+
+(defn- stop-css-watcher! [^Process proc]
+  (when (and proc (.isAlive proc))
+    (.destroyForcibly proc)))
+
+;; -----------------------------------------------------------
 ;; Lifecycle
 ;; -----------------------------------------------------------
 
 (defn start!
-  "Start backend server, shadow-cljs watch, and test watcher."
+  "Start backend server, CSS watcher, shadow-cljs watch, and
+   test watcher."
   ([] (start! {}))
   ([{:keys [port] :or {port 3000}}]
    (println "=== pos1 dev ===")
    (println)
 
    ;; 1. Backend server (fast)
-   (println "[1/3] Starting backend server...")
+   (println "[1/4] Starting backend server...")
    (server/start! {:port port :dev? true})
    (println (str "      http://localhost:" port))
    (println)
 
-   ;; 2. Test watcher (fast)
-   (println "[2/3] Starting test watcher...")
+   ;; 2. Tailwind CSS watcher (background process)
+   (println "[2/4] Starting Tailwind CSS watcher...")
+   (let [proc (start-css-watcher!)]
+     (swap! state assoc :css-watcher proc))
+   (println "      Watching src/app.css → resources/public/css/app.css")
+   (println)
+
+   ;; 3. Test watcher (fast)
+   (println "[3/4] Starting test watcher...")
    (let [watcher (start-test-watcher!)]
      (swap! state assoc :test-watcher watcher))
    (run-tests)
    (println "      Watching src/ and test/ for changes")
    (println)
 
-   ;; 3. Shadow-cljs (slow — runs in background)
-   (println "[3/3] Starting shadow-cljs watch (background)...")
+   ;; 4. Shadow-cljs (slow — runs in background)
+   (println "[4/4] Starting shadow-cljs watch (background)...")
    (future
      (try
        (shadow-server/start!)
@@ -107,6 +135,7 @@
 
    (println "=== ready ===")
    (println (str "  Backend:  http://localhost:" port))
+   (println "  CSS:      Tailwind watcher running")
    (println "  Frontend: shadow-cljs starting in background...")
    (println "  Tests:    auto-run on file change")
    (println)
@@ -118,6 +147,11 @@
   "Stop all dev services."
   []
   (println "\nShutting down...")
+
+  ;; CSS watcher
+  (when-let [proc (:css-watcher @state)]
+    (stop-css-watcher! proc)
+    (println "  CSS watcher stopped"))
 
   ;; Test watcher
   (when-let [w (:test-watcher @state)]

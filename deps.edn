@@ -16,7 +16,9 @@
   metosin/malli
   {:mvn/version "0.17.0"}
   migratus/migratus
-  {:mvn/version "1.6.4"}}
+  {:mvn/version "1.6.4"}
+  buddy/buddy-hashers
+  {:mvn/version "2.0.167"}}
 
  :aliases
  {:cljs {:extra-deps {thheller/shadow-cljs {:mvn/version "2.28.22"}

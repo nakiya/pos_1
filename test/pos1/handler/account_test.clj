@@ -25,23 +25,28 @@
 
 ;; ----- request helpers -----
 
+(defn- admin-account []
+  (db/find-account-by-id @ds-atom 1))
+
 (defn- req
   "Builds a minimal Ring request map."
   ([body]
    {:ds @ds-atom :body-params body})
-  ([body admin-id]
-   {:ds          @ds-atom
-    :body-params body
-    :headers     {"x-admin-id" (str admin-id)}})
-  ([body admin-id path-params]
-   {:ds          @ds-atom
-    :body-params body
-    :headers     {"x-admin-id" (str admin-id)}
-    :path-params path-params}))
+  ([body session-account]
+   {:ds              @ds-atom
+    :body-params     body
+    :session-account session-account})
+  ([body session-account path-params]
+   {:ds              @ds-atom
+    :body-params     body
+    :session-account session-account
+    :path-params     path-params}))
 
 (defn- setup! []
   (handler/setup-handler
-    (req {:name "Admin" :email "admin@test.com"})))
+    (req {:name     "Admin"
+          :email    "admin@test.com"
+          :password "admin123pw"})))
 
 ;; ==========================================================
 ;; POST /api/setup
@@ -60,8 +65,9 @@
   (testing "second setup returns 409"
     (setup!)
     (let [resp (handler/setup-handler
-                 (req {:name  "Admin2"
-                       :email "admin2@test.com"}))]
+                 (req {:name     "Admin2"
+                       :email    "admin2@test.com"
+                       :password "admin234pw"}))]
       (is (= 409 (:status resp))))))
 
 ;; ==========================================================
@@ -72,46 +78,51 @@
   (testing "admin creates cashier, returns 201"
     (setup!)
     (let [resp (handler/create-account-handler
-                 (req {:name  "Cashier"
-                       :email "cash@test.com"
-                       :role  "cashier"}
-                      1))]
+                 (req {:name     "Cashier"
+                       :email    "cash@test.com"
+                       :role     "cashier"
+                       :password "cashier1pw"}
+                      (admin-account)))]
       (is (= 201 (:status resp)))
       (is (= "cashier"
              (get-in resp [:body :account :role]))))))
 
-(deftest create-account-missing-admin-header
-  (testing "returns 401 without X-Admin-Id"
+(deftest create-account-not-authenticated
+  (testing "returns 401 without session"
     (setup!)
     (let [resp (handler/create-account-handler
-                 (req {:name  "Cashier"
-                       :email "cash@test.com"
-                       :role  "cashier"}))]
+                 (req {:name     "Cashier"
+                       :email    "cash@test.com"
+                       :role     "cashier"
+                       :password "cashier1pw"}))]
       (is (= 401 (:status resp))))))
 
 (deftest create-account-admin-role-rejected
   (testing "cannot create another admin"
     (setup!)
     (let [resp (handler/create-account-handler
-                 (req {:name  "Admin2"
-                       :email "admin2@test.com"
-                       :role  "admin"}
-                      1))]
+                 (req {:name     "Admin2"
+                       :email    "admin2@test.com"
+                       :role     "admin"
+                       :password "admin234pw"}
+                      (admin-account)))]
       (is (= 400 (:status resp))))))
 
 (deftest create-account-duplicate-email
   (testing "duplicate email returns 400"
     (setup!)
     (handler/create-account-handler
-      (req {:name  "Cashier"
-            :email "cash@test.com"
-            :role  "cashier"}
-           1))
+      (req {:name     "Cashier"
+            :email    "cash@test.com"
+            :role     "cashier"
+            :password "cashier1pw"}
+           (admin-account)))
     (let [resp (handler/create-account-handler
-                 (req {:name  "Cashier2"
-                       :email "cash@test.com"
-                       :role  "manager"}
-                      1))]
+                 (req {:name     "Cashier2"
+                       :email    "cash@test.com"
+                       :role     "manager"
+                       :password "manager1pw"}
+                      (admin-account)))]
       (is (= 400 (:status resp))))))
 
 ;; ==========================================================
@@ -122,10 +133,11 @@
   (testing "lists admin + created accounts"
     (setup!)
     (handler/create-account-handler
-      (req {:name  "Cashier"
-            :email "c@t.com"
-            :role  "cashier"}
-           1))
+      (req {:name     "Cashier"
+            :email    "c@t.com"
+            :role     "cashier"
+            :password "cashier1pw"}
+           (admin-account)))
     (let [resp (handler/list-accounts-handler
                  {:ds @ds-atom})]
       (is (= 200 (:status resp)))
@@ -140,12 +152,13 @@
   (testing "admin disables cashier, returns 200"
     (setup!)
     (handler/create-account-handler
-      (req {:name  "Cashier"
-            :email "c@t.com"
-            :role  "cashier"}
-           1))
+      (req {:name     "Cashier"
+            :email    "c@t.com"
+            :role     "cashier"
+            :password "cashier1pw"}
+           (admin-account)))
     (let [resp (handler/disable-account-handler
-                 (req {} 1 {:id "2"}))]
+                 (req {} (admin-account) {:id "2"}))]
       (is (= 200 (:status resp)))
       (is (= "disabled"
              (get-in resp [:body :account :status]))))))
@@ -154,7 +167,7 @@
   (testing "cannot disable admin account"
     (setup!)
     (let [resp (handler/disable-account-handler
-                 (req {} 1 {:id "1"}))]
+                 (req {} (admin-account) {:id "1"}))]
       (is (= 400 (:status resp))))))
 
 ;; ==========================================================
@@ -165,14 +178,15 @@
   (testing "admin re-enables disabled account"
     (setup!)
     (handler/create-account-handler
-      (req {:name  "Cashier"
-            :email "c@t.com"
-            :role  "cashier"}
-           1))
+      (req {:name     "Cashier"
+            :email    "c@t.com"
+            :role     "cashier"
+            :password "cashier1pw"}
+           (admin-account)))
     (handler/disable-account-handler
-      (req {} 1 {:id "2"}))
+      (req {} (admin-account) {:id "2"}))
     (let [resp (handler/enable-account-handler
-                 (req {} 1 {:id "2"}))]
+                 (req {} (admin-account) {:id "2"}))]
       (is (= 200 (:status resp)))
       (is (= "active"
              (get-in resp [:body :account :status]))))))
@@ -181,10 +195,11 @@
   (testing "enabling active account returns 400"
     (setup!)
     (handler/create-account-handler
-      (req {:name  "Cashier"
-            :email "c@t.com"
-            :role  "cashier"}
-           1))
+      (req {:name     "Cashier"
+            :email    "c@t.com"
+            :role     "cashier"
+            :password "cashier1pw"}
+           (admin-account)))
     (let [resp (handler/enable-account-handler
-                 (req {} 1 {:id "2"}))]
+                 (req {} (admin-account) {:id "2"}))]
       (is (= 400 (:status resp))))))

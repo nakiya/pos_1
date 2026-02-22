@@ -61,17 +61,19 @@
 
 (defn initialize-system!
   "One-time system setup: creates the admin account."
-  [ds name email]
-  (run-wf initialize-system-wf ds {:name name :email email}))
+  [ds name email password]
+  (run-wf initialize-system-wf ds
+           {:name name :email email :password password}))
 
 (defn create-account!
   "Admin creates a non-admin account."
-  [ds admin-id name email role]
+  [ds admin-id name email role password]
   (run-wf create-account-wf ds
            {:admin-id admin-id
             :name     name
             :email    email
-            :role     role}))
+            :role     role
+            :password password}))
 
 (defn disable-account!
   "Admin disables an active non-admin account."

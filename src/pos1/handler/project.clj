@@ -8,10 +8,9 @@
    :body   {:error (:error result)}})
 
 (defn- user-id
-  "Extracts the user id from the X-User-Id header."
+  "Extracts the authenticated user id from the session."
   [request]
-  (some-> (get-in request [:headers "x-user-id"])
-          parse-long))
+  (get-in request [:session-account :id]))
 
 (defn create-project-handler
   "POST /api/projects — create a new project."
@@ -19,7 +18,7 @@
   (let [uid (user-id request)]
     (if-not uid
       {:status 401
-       :body   {:error "X-User-Id header required"}}
+       :body   {:error "Not authenticated"}}
       (let [{:keys [name]} body-params
             result (wf/create-project! ds uid name)]
         (if (:workflow/error result)
@@ -40,7 +39,7 @@
         project-id (parse-long (:id path-params))]
     (if-not uid
       {:status 401
-       :body   {:error "X-User-Id header required"}}
+       :body   {:error "Not authenticated"}}
       (let [result (wf/archive-project!
                      ds uid project-id)]
         (if (:workflow/error result)
@@ -56,7 +55,7 @@
         account-id (:account-id body-params)]
     (if-not uid
       {:status 401
-       :body   {:error "X-User-Id header required"}}
+       :body   {:error "Not authenticated"}}
       (let [result (wf/add-member!
                      ds uid project-id account-id)]
         (if (:workflow/error result)
@@ -73,7 +72,7 @@
         membership-id (parse-long (:mid path-params))]
     (if-not uid
       {:status 401
-       :body   {:error "X-User-Id header required"}}
+       :body   {:error "Not authenticated"}}
       (let [result (wf/remove-member!
                      ds uid project-id membership-id)]
         (if (:workflow/error result)

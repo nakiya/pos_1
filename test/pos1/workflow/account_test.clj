@@ -8,9 +8,10 @@
 (def ^:private state (atom nil))
 
 (defn- reset-state! []
-  (reset! state {:initialized false
-                 :accounts    {}
-                 :next-id     1}))
+  (reset! state {:initialized  false
+                 :accounts     {}
+                 :credentials  {}
+                 :next-id      1}))
 
 ;; ----- db mocks -----
 
@@ -29,7 +30,8 @@
        (filter #(= email (:email %)))
        first))
 
-(defn- mock-insert-account! [_ds {:keys [name email role created-by]}]
+(defn- mock-insert-account! [_ds {:keys [name email role
+                                          created-by]}]
   (let [id  (:next-id @state)
         now (.toString (java.time.Instant/now))
         acc {:id         id
@@ -51,17 +53,27 @@
 (defn- mock-list-accounts [_ds]
   (sort-by :id (vals (:accounts @state))))
 
+(defn- mock-insert-credential! [_ds {:keys [account-id
+                                             password-hash]}]
+  (swap! state assoc-in [:credentials account-id]
+         {:account-id    account-id
+          :password-hash password-hash
+          :failed-attempts 0
+          :locked-until    nil})
+  (get-in @state [:credentials account-id]))
+
 (defmacro with-mock-db [& body]
   `(do
      (reset-state!)
      (with-redefs
-       [db/system-initialized?  mock-system-initialized?
-        db/mark-initialized!    mock-mark-initialized!
-        db/find-account-by-id   mock-find-account-by-id
-        db/find-account-by-email mock-find-account-by-email
-        db/insert-account!      mock-insert-account!
+       [db/system-initialized?    mock-system-initialized?
+        db/mark-initialized!      mock-mark-initialized!
+        db/find-account-by-id     mock-find-account-by-id
+        db/find-account-by-email  mock-find-account-by-email
+        db/insert-account!        mock-insert-account!
         db/update-account-status! mock-update-account-status!
-        db/list-accounts        mock-list-accounts]
+        db/list-accounts          mock-list-accounts
+        db/insert-credential!     mock-insert-credential!]
        ~@body)))
 
 ;; ----- helpers -----
@@ -69,7 +81,8 @@
 (def ^:private ds :mock-ds)
 
 (defn- setup! []
-  (wf/initialize-system! ds "Admin" "admin@test.com"))
+  (wf/initialize-system! ds "Admin" "admin@test.com"
+                          "admin123pw"))
 
 (defn- error? [result]
   (:workflow/error result))
@@ -87,14 +100,16 @@
         (is (= "Admin" (get-in result [:account :name])))
         (is (= "admin@test.com"
                (get-in result [:account :email])))
-        (is (true? (:initialized @state)))))))
+        (is (true? (:initialized @state)))
+        (is (some? (get-in @state [:credentials 1])))))))
 
 (deftest initialize-system-already-initialized
   (with-mock-db
     (testing "fails when system already initialized"
       (setup!)
       (let [result (wf/initialize-system!
-                     ds "Admin2" "admin2@test.com")]
+                     ds "Admin2" "admin2@test.com"
+                     "admin234pw")]
         (is (error? result))
         (is (= "System already initialized"
                (:error result)))))))
@@ -108,20 +123,21 @@
     (testing "admin creates a cashier account"
       (setup!)
       (let [result (wf/create-account!
-                     ds 1
-                     "Cashier" "cashier@test.com" "cashier")]
+                     ds 1 "Cashier" "cashier@test.com"
+                     "cashier" "cashier1pw")]
         (is (not (error? result)))
         (is (= "cashier" (get-in result [:account :role])))
         (is (= "active" (get-in result [:account :status])))
-        (is (= 1 (get-in result [:account :created-by])))))))
+        (is (= 1 (get-in result [:account :created-by])))
+        (is (some? (get-in @state [:credentials 2])))))))
 
 (deftest create-account-admin-role-rejected
   (with-mock-db
     (testing "cannot create account with admin role"
       (setup!)
       (let [result (wf/create-account!
-                     ds 1
-                     "Admin2" "admin2@test.com" "admin")]
+                     ds 1 "Admin2" "admin2@test.com"
+                     "admin" "admin234pw")]
         (is (error? result))
         (is (= "Cannot create admin accounts"
                (:error result)))))))
@@ -131,10 +147,11 @@
     (testing "cannot create account with duplicate email"
       (setup!)
       (wf/create-account!
-        ds 1 "Cashier" "cashier@test.com" "cashier")
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
       (let [result (wf/create-account!
-                     ds 1
-                     "Cashier2" "cashier@test.com" "cashier")]
+                     ds 1 "Cashier2" "cashier@test.com"
+                     "cashier" "cashier2pw")]
         (is (error? result))
         (is (= "Email already taken" (:error result)))))))
 
@@ -143,10 +160,11 @@
     (testing "non-admin cannot create accounts"
       (setup!)
       (wf/create-account!
-        ds 1 "Cashier" "cashier@test.com" "cashier")
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
       (let [result (wf/create-account!
-                     ds 2
-                     "Other" "other@test.com" "manager")]
+                     ds 2 "Other" "other@test.com"
+                     "manager" "manager1pw")]
         (is (error? result))
         (is (= "Only admins can create accounts"
                (:error result)))))))
@@ -160,7 +178,8 @@
     (testing "admin disables an active non-admin account"
       (setup!)
       (wf/create-account!
-        ds 1 "Cashier" "cashier@test.com" "cashier")
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
       (let [result (wf/disable-account! ds 1 2)]
         (is (not (error? result)))
         (is (= "disabled"
@@ -171,7 +190,8 @@
     (testing "cannot disable an already-disabled account"
       (setup!)
       (wf/create-account!
-        ds 1 "Cashier" "cashier@test.com" "cashier")
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
       (wf/disable-account! ds 1 2)
       (let [result (wf/disable-account! ds 1 2)]
         (is (error? result))
@@ -196,7 +216,8 @@
     (testing "admin enables a disabled account"
       (setup!)
       (wf/create-account!
-        ds 1 "Cashier" "cashier@test.com" "cashier")
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
       (wf/disable-account! ds 1 2)
       (let [result (wf/enable-account! ds 1 2)]
         (is (not (error? result)))
@@ -208,7 +229,8 @@
     (testing "cannot enable an already-active account"
       (setup!)
       (wf/create-account!
-        ds 1 "Cashier" "cashier@test.com" "cashier")
+        ds 1 "Cashier" "cashier@test.com"
+        "cashier" "cashier1pw")
       (let [result (wf/enable-account! ds 1 2)]
         (is (error? result))
         (is (= "Account is not disabled"

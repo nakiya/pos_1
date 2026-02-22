@@ -196,3 +196,212 @@
       ORDER BY id"
      project-id]
     as-unqualified))
+
+;; ----------------------------------------------------------
+;; Balance sheet queries
+;; ----------------------------------------------------------
+
+(defn find-balance-sheet-by-id
+  "Finds a balance sheet by its integer id."
+  [ds id]
+  (jdbc/execute-one!
+    ds
+    ["SELECT * FROM balance_sheets WHERE id = ?" id]
+    as-unqualified))
+
+(defn find-balance-sheet-by-project
+  "Finds the balance sheet for a project."
+  [ds project-id]
+  (jdbc/execute-one!
+    ds
+    ["SELECT * FROM balance_sheets
+      WHERE project_id = ?" project-id]
+    as-unqualified))
+
+(defn insert-balance-sheet!
+  "Inserts a balance sheet and returns the new row."
+  [ds {:keys [project-id]}]
+  (let [now (.toString (java.time.Instant/now))
+        res (jdbc/execute-one!
+              ds
+              ["INSERT INTO balance_sheets
+                  (project_id, created_at)
+                VALUES (?, ?)"
+               project-id now]
+              (merge as-unqualified
+                     {:return-keys true}))
+        id  (or (:id res)
+                (:last-insert-rowid res)
+                (get res (keyword "last-insert-rowid()")))]
+    (find-balance-sheet-by-id ds id)))
+
+;; ----------------------------------------------------------
+;; Balance sheet entry queries
+;; ----------------------------------------------------------
+
+(defn find-entry-by-id
+  "Finds a balance sheet entry by its integer id."
+  [ds id]
+  (jdbc/execute-one!
+    ds
+    ["SELECT * FROM balance_sheet_entries WHERE id = ?" id]
+    as-unqualified))
+
+(defn insert-entry!
+  "Inserts a balance sheet entry and returns the new row."
+  [ds {:keys [balance-sheet-id date description
+              amount side posted-by]}]
+  (let [now (.toString (java.time.Instant/now))
+        res (jdbc/execute-one!
+              ds
+              ["INSERT INTO balance_sheet_entries
+                  (balance_sheet_id, date, description,
+                   amount, side, posted_by, posted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)"
+               balance-sheet-id date description
+               amount side posted-by now]
+              (merge as-unqualified
+                     {:return-keys true}))
+        id  (or (:id res)
+                (:last-insert-rowid res)
+                (get res (keyword "last-insert-rowid()")))]
+    (find-entry-by-id ds id)))
+
+(defn update-entry!
+  "Updates a balance sheet entry and returns the updated row."
+  [ds id {:keys [date description amount side]}]
+  (jdbc/execute!
+    ds
+    ["UPDATE balance_sheet_entries
+      SET date = ?, description = ?, amount = ?, side = ?
+      WHERE id = ?"
+     date description amount side id])
+  (find-entry-by-id ds id))
+
+(defn delete-entry!
+  "Deletes a balance sheet entry."
+  [ds id]
+  (jdbc/execute!
+    ds
+    ["DELETE FROM balance_sheet_entries WHERE id = ?" id]))
+
+(defn list-entries
+  "Returns all entries for a balance sheet."
+  [ds balance-sheet-id]
+  (jdbc/execute!
+    ds
+    ["SELECT * FROM balance_sheet_entries
+      WHERE balance_sheet_id = ?
+      ORDER BY date, id"
+     balance-sheet-id]
+    as-unqualified))
+
+;; ----------------------------------------------------------
+;; Credential queries
+;; ----------------------------------------------------------
+
+(defn find-credential-by-account
+  "Finds a credential by account id."
+  [ds account-id]
+  (jdbc/execute-one!
+    ds
+    ["SELECT * FROM credentials WHERE account_id = ?"
+     account-id]
+    as-unqualified))
+
+(defn find-credential-by-email
+  "Finds a credential by joining on account email."
+  [ds email]
+  (jdbc/execute-one!
+    ds
+    ["SELECT c.* FROM credentials c
+      JOIN accounts a ON a.id = c.account_id
+      WHERE a.email = ?"
+     email]
+    as-unqualified))
+
+(defn insert-credential!
+  "Inserts a credential row."
+  [ds {:keys [account-id password-hash]}]
+  (jdbc/execute-one!
+    ds
+    ["INSERT INTO credentials
+        (account_id, password_hash, failed_attempts)
+      VALUES (?, ?, 0)"
+     account-id password-hash]
+    (merge as-unqualified {:return-keys true})))
+
+(defn update-credential-failed-attempts!
+  "Updates failed attempts and optionally locked_until."
+  [ds account-id failed-attempts locked-until]
+  (jdbc/execute!
+    ds
+    ["UPDATE credentials
+      SET failed_attempts = ?, locked_until = ?
+      WHERE account_id = ?"
+     failed-attempts locked-until account-id]))
+
+(defn reset-credential-lockout!
+  "Clears lockout and resets failed attempts."
+  [ds account-id]
+  (jdbc/execute!
+    ds
+    ["UPDATE credentials
+      SET failed_attempts = 0, locked_until = NULL
+      WHERE account_id = ?"
+     account-id]))
+
+(defn update-credential-password!
+  "Updates the password hash and resets lockout."
+  [ds account-id password-hash]
+  (jdbc/execute!
+    ds
+    ["UPDATE credentials
+      SET password_hash = ?, failed_attempts = 0,
+          locked_until = NULL
+      WHERE account_id = ?"
+     password-hash account-id]))
+
+;; ----------------------------------------------------------
+;; Session queries
+;; ----------------------------------------------------------
+
+(defn find-session-by-token
+  "Finds an active session by token."
+  [ds token]
+  (jdbc/execute-one!
+    ds
+    ["SELECT * FROM sessions
+      WHERE token = ? AND status = 'active'"
+     token]
+    as-unqualified))
+
+(defn insert-session!
+  "Inserts a session and returns the new row."
+  [ds {:keys [account-id token expires-at]}]
+  (let [now (.toString (java.time.Instant/now))
+        res (jdbc/execute-one!
+              ds
+              ["INSERT INTO sessions
+                  (account_id, token, status,
+                   created_at, expires_at)
+                VALUES (?, ?, 'active', ?, ?)"
+               account-id token now expires-at]
+              (merge as-unqualified
+                     {:return-keys true}))
+        id  (or (:id res)
+                (:last-insert-rowid res)
+                (get res (keyword "last-insert-rowid()")))]
+    (jdbc/execute-one!
+      ds
+      ["SELECT * FROM sessions WHERE id = ?" id]
+      as-unqualified)))
+
+(defn revoke-sessions!
+  "Revokes all active sessions for an account."
+  [ds account-id]
+  (jdbc/execute!
+    ds
+    ["UPDATE sessions SET status = 'revoked'
+      WHERE account_id = ? AND status = 'active'"
+     account-id]))

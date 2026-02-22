@@ -7,7 +7,7 @@
 ;; ----------------------------------------------------------
 
 (defmethod cell/cell-spec :project/validate-create [_]
-  {:id      :project/validate-create
+  {:id :project/validate-create
    :handler (fn [{:keys [db]} {:keys [user-id] :as data}]
               (let [user (db/find-account-by-id db user-id)]
                 (cond
@@ -16,100 +16,103 @@
 
                   (not (#{"admin" "manager"} (:role user)))
                   (assoc data
-                    :error
-                    "Only admins and managers can create projects")
+                         :error
+                         "Only admins and managers can create projects")
 
                   (not= "active" (:status user))
                   (assoc data :error "User account is not active")
 
                   :else
                   (assoc data :user user))))
-   :schema  {:input  [:map
-                      [:user-id :int]
-                      [:name :string]]
-             :output {:valid   [:map
-                                [:user :map]
-                                [:name :string]]
-                      :invalid [:map [:error :string]]}}})
+   :schema {:input [:map
+                    [:user-id :int]
+                    [:name :string]]
+            :output {:valid [:map
+                             [:user :map]
+                             [:name :string]]
+                     :invalid [:map [:error :string]]}}})
 
 (defmethod cell/cell-spec :project/create-project [_]
-  {:id      :project/create-project
+  {:id :project/create-project
    :handler (fn [{:keys [db]} {:keys [user name] :as data}]
               (let [project (db/insert-project!
-                              db
-                              {:name       name
-                               :created-by (:id user)})]
+                             db
+                             {:name name
+                              :created-by (:id user)})
+                    _sheet (db/insert-balance-sheet!
+                            db
+                            {:project-id (:id project)})]
                 (assoc data :project project)))
-   :schema  {:input  [:map
-                      [:user :map]
-                      [:name :string]]
-             :output [:map [:project :map]]}})
+   :schema {:input [:map
+                    [:user :map]
+                    [:name :string]]
+            :output [:map [:project :map]]}})
 
 ;; ----------------------------------------------------------
 ;; Archive project workflow cells
 ;; ----------------------------------------------------------
 
 (defmethod cell/cell-spec :project/validate-archive [_]
-  {:id      :project/validate-archive
+  {:id :project/validate-archive
    :handler (fn [{:keys [db]} {:keys [user-id project-id]
-                                :as   data}]
-              (let [user    (db/find-account-by-id db user-id)
+                               :as data}]
+              (let [user (db/find-account-by-id db user-id)
                     project (db/find-project-by-id
-                              db project-id)]
+                             db project-id)]
                 (cond
                   (or (nil? user)
                       (not (#{"admin" "manager"}
-                             (:role user))))
+                            (:role user))))
                   (assoc data
-                    :error
-                    "Only admins and managers can archive projects")
+                         :error
+                         "Only admins and managers can archive projects")
 
                   (not= "active" (:status user))
                   (assoc data
-                    :error "User account is not active")
+                         :error "User account is not active")
 
                   (nil? project)
                   (assoc data :error "Project not found")
 
                   (not= "active" (:status project))
                   (assoc data
-                    :error "Project is not active")
+                         :error "Project is not active")
 
                   :else
                   (assoc data :project project))))
-   :schema  {:input  [:map
-                      [:user-id :int]
-                      [:project-id :int]]
-             :output {:valid   [:map [:project :map]]
-                      :invalid [:map [:error :string]]}}})
+   :schema {:input [:map
+                    [:user-id :int]
+                    [:project-id :int]]
+            :output {:valid [:map [:project :map]]
+                     :invalid [:map [:error :string]]}}})
 
 (defmethod cell/cell-spec :project/archive-project [_]
-  {:id      :project/archive-project
+  {:id :project/archive-project
    :handler (fn [{:keys [db]} {:keys [project] :as data}]
               (let [updated (db/update-project-status!
-                              db (:id project) "archived")]
+                             db (:id project) "archived")]
                 (assoc data :project updated)))
-   :schema  {:input  [:map [:project :map]]
-             :output [:map [:project :map]]}})
+   :schema {:input [:map [:project :map]]
+            :output [:map [:project :map]]}})
 
 ;; ----------------------------------------------------------
 ;; Add member workflow cells
 ;; ----------------------------------------------------------
 
 (defmethod cell/cell-spec :project/validate-add-member [_]
-  {:id      :project/validate-add-member
+  {:id :project/validate-add-member
    :handler
    (fn [{:keys [db]} {:keys [user-id project-id account-id]
-                       :as   data}]
-     (let [user    (db/find-account-by-id db user-id)
+                      :as data}]
+     (let [user (db/find-account-by-id db user-id)
            project (db/find-project-by-id db project-id)
            account (db/find-account-by-id db account-id)]
        (cond
          (or (nil? user)
              (not (#{"admin" "manager"} (:role user))))
          (assoc data
-           :error
-           "Only admins and managers can add members")
+                :error
+                "Only admins and managers can add members")
 
          (not= "active" (:status user))
          (assoc data :error "User account is not active")
@@ -127,61 +130,61 @@
          (assoc data :error "Account is not active")
 
          (db/find-active-membership
-           db project-id account-id)
+          db project-id account-id)
          (assoc data
-           :error "Account is already a member")
+                :error "Account is already a member")
 
          :else
          (assoc data
-           :user    user
-           :project project
-           :account account))))
-   :schema  {:input  [:map
-                      [:user-id :int]
-                      [:project-id :int]
-                      [:account-id :int]]
-             :output {:valid   [:map
-                                [:user :map]
-                                [:project :map]
-                                [:account :map]]
-                      :invalid [:map [:error :string]]}}})
+                :user user
+                :project project
+                :account account))))
+   :schema {:input [:map
+                    [:user-id :int]
+                    [:project-id :int]
+                    [:account-id :int]]
+            :output {:valid [:map
+                             [:user :map]
+                             [:project :map]
+                             [:account :map]]
+                     :invalid [:map [:error :string]]}}})
 
 (defmethod cell/cell-spec :project/add-member [_]
-  {:id      :project/add-member
+  {:id :project/add-member
    :handler (fn [{:keys [db]} {:keys [user project account]
-                                :as   data}]
+                               :as data}]
               (let [membership
                     (db/insert-membership!
-                      db
-                      {:project-id (:id project)
-                       :account-id (:id account)
-                       :added-by   (:id user)})]
+                     db
+                     {:project-id (:id project)
+                      :account-id (:id account)
+                      :added-by (:id user)})]
                 (assoc data :membership membership)))
-   :schema  {:input  [:map
-                      [:user :map]
-                      [:project :map]
-                      [:account :map]]
-             :output [:map [:membership :map]]}})
+   :schema {:input [:map
+                    [:user :map]
+                    [:project :map]
+                    [:account :map]]
+            :output [:map [:membership :map]]}})
 
 ;; ----------------------------------------------------------
 ;; Remove member workflow cells
 ;; ----------------------------------------------------------
 
 (defmethod cell/cell-spec :project/validate-remove-member [_]
-  {:id      :project/validate-remove-member
+  {:id :project/validate-remove-member
    :handler
    (fn [{:keys [db]} {:keys [user-id project-id membership-id]
-                       :as   data}]
-     (let [user       (db/find-account-by-id db user-id)
-           project    (db/find-project-by-id db project-id)
+                      :as data}]
+     (let [user (db/find-account-by-id db user-id)
+           project (db/find-project-by-id db project-id)
            membership (db/find-membership-by-id
-                        db membership-id)]
+                       db membership-id)]
        (cond
          (or (nil? user)
              (not (#{"admin" "manager"} (:role user))))
          (assoc data
-           :error
-           "Only admins and managers can remove members")
+                :error
+                "Only admins and managers can remove members")
 
          (not= "active" (:status user))
          (assoc data :error "User account is not active")
@@ -200,25 +203,25 @@
 
          (not= (:id project) (:project-id membership))
          (assoc data
-           :error "Membership does not belong to project")
+                :error "Membership does not belong to project")
 
          (= (:account-id membership) user-id)
          (assoc data :error "Cannot remove yourself")
 
          :else
          (assoc data :membership membership))))
-   :schema  {:input  [:map
-                      [:user-id :int]
-                      [:project-id :int]
-                      [:membership-id :int]]
-             :output {:valid   [:map [:membership :map]]
-                      :invalid [:map [:error :string]]}}})
+   :schema {:input [:map
+                    [:user-id :int]
+                    [:project-id :int]
+                    [:membership-id :int]]
+            :output {:valid [:map [:membership :map]]
+                     :invalid [:map [:error :string]]}}})
 
 (defmethod cell/cell-spec :project/remove-member [_]
-  {:id      :project/remove-member
+  {:id :project/remove-member
    :handler (fn [{:keys [db]} {:keys [membership] :as data}]
               (let [updated (db/update-membership-status!
-                              db (:id membership) "removed")]
+                             db (:id membership) "removed")]
                 (assoc data :membership updated)))
-   :schema  {:input  [:map [:membership :map]]
-             :output [:map [:membership :map]]}})
+   :schema {:input [:map [:membership :map]]
+            :output [:map [:membership :map]]}})

@@ -43,12 +43,12 @@ surface Setup {
         system.can_setup
 
     provides:
-        InitializeSystem(name, email)
+        InitializeSystem(name, email, password)
             when system.can_setup
 }
 
 rule InitializeSystem {
-    when: InitializeSystem(name, email)
+    when: InitializeSystem(name, email, password)
     requires: system.can_setup
 
     ensures: Account.created(
@@ -80,7 +80,7 @@ surface AccountManagement {
             account.created_at
 
     provides:
-        CreateAccount(name, email, role)
+        CreateAccount(name, email, role, password)
             when role in {cashier, manager,
                 inventory_clerk, accountant}
         DisableAccount(account)
@@ -91,7 +91,7 @@ surface AccountManagement {
 }
 
 rule CreateAccount {
-    when: CreateAccount(name, email, role)
+    when: CreateAccount(name, email, role, password)
     requires: role in {cashier, manager,
         inventory_clerk, accountant}
 

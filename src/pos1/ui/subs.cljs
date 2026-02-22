@@ -16,6 +16,15 @@
 (rf/reg-sub :system-ready?
   (fn [db _] (:system-ready? db)))
 
+(rf/reg-sub :authenticated?
+  (fn [db _] (:authenticated? db)))
+
+(rf/reg-sub :current-user
+  (fn [db _] (:current-user db)))
+
+(rf/reg-sub :login-form
+  (fn [db _] (:login-form db)))
+
 (rf/reg-sub :accounts
   (fn [db _] (:accounts db)))
 
@@ -39,3 +48,12 @@
 
 (rf/reg-sub :add-member-form
   (fn [db _] (:add-member-form db)))
+
+(rf/reg-sub :balance-sheet
+  (fn [db _] (:balance-sheet db)))
+
+(rf/reg-sub :entry-form
+  (fn [db _] (:entry-form db)))
+
+(rf/reg-sub :editing-entry
+  (fn [db _] (:editing-entry db)))

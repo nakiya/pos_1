@@ -1,0 +1,143 @@
+-- Balance sheet for a project.
+--
+-- Each project has a central balance sheet that records
+-- financial entries. All active project members can read
+-- the balance sheet. Only admins, managers, and accountants
+-- can post, edit, and delete entries.
+
+use "./account.allium" as acct
+use "./project.allium" as proj
+
+entity BalanceSheet {
+    -- Fields
+    project: proj/Project
+    created_at: Timestamp
+
+    -- Relationships
+    entries: BalanceSheetEntry with balance_sheet = this
+
+    -- Derived
+    total_debits: entries.sum(e => e.amount where e.side = debit)
+    total_credits: entries.sum(e => e.amount where e.side = credit)
+    net_balance: total_debits - total_credits
+}
+
+entity BalanceSheetEntry {
+    -- Fields
+    balance_sheet: BalanceSheet
+    date: Date
+    description: String
+    amount: Decimal
+    side: debit | credit
+    posted_by: acct/Account
+    posted_at: Timestamp
+}
+
+-- Read surface: any active project member can view the
+-- balance sheet and its entries.
+
+surface BalanceSheetView {
+    facing viewer: acct/Account
+
+    context sheet: BalanceSheet
+
+    guarantee: viewer.status = active
+    guarantee: viewer in sheet.project.members
+
+    exposes:
+        sheet.project.name
+        sheet.total_debits
+        sheet.total_credits
+        sheet.net_balance
+        for entry in sheet.entries:
+            entry.date
+            entry.description
+            entry.amount
+            entry.side
+            entry.posted_by.name
+            entry.posted_at
+}
+
+-- Write surface: admins, managers, and accountants who
+-- are active members can post, edit, and delete entries.
+
+surface BalanceSheetManagement {
+    facing user: acct/Account
+
+    context sheet: BalanceSheet
+
+    guarantee: user.status = active
+    guarantee: user in sheet.project.members
+    guarantee: user.role in {admin, manager, accountant}
+
+    exposes:
+        sheet.project.name
+        sheet.total_debits
+        sheet.total_credits
+        sheet.net_balance
+        for entry in sheet.entries:
+            entry.date
+            entry.description
+            entry.amount
+            entry.side
+            entry.posted_by.name
+            entry.posted_at
+
+    provides:
+        PostEntry(date, description, amount, side)
+            when sheet.project.status = active
+        EditEntry(entry, date, description, amount, side)
+            when sheet.project.status = active
+        DeleteEntry(entry)
+            when sheet.project.status = active
+}
+
+rule PostEntry {
+    when: PostEntry(date, description, amount, side)
+    requires: sheet.project.status = active
+    requires: amount > 0
+    requires: side in {debit, credit}
+
+    ensures: BalanceSheetEntry.created(
+        balance_sheet: sheet,
+        date: date,
+        description: description,
+        amount: amount,
+        side: side,
+        posted_by: user,
+        posted_at: now
+    )
+}
+
+rule EditEntry {
+    when: EditEntry(entry, date, description, amount, side)
+    requires: sheet.project.status = active
+    requires: amount > 0
+    requires: side in {debit, credit}
+
+    ensures: entry.date = date
+    ensures: entry.description = description
+    ensures: entry.amount = amount
+    ensures: entry.side = side
+}
+
+rule DeleteEntry {
+    when: DeleteEntry(entry)
+    requires: sheet.project.status = active
+
+    ensures: not exists entry
+}
+
+-- A balance sheet is created automatically when a project
+-- is created. One sheet per project, always.
+
+rule CreateBalanceSheet {
+    when: project: proj/Project.created
+
+    ensures: BalanceSheet.created(
+        project: project,
+        created_at: now
+    )
+}
+
+open question "Should there be an approval workflow for entries above a certain amount?"

@@ -27,40 +27,49 @@
 
 ;; ----- request helpers -----
 
+(defn- admin-account []
+  (db/find-account-by-id @ds-atom 1))
+
+(defn- account-by-id [id]
+  (db/find-account-by-id @ds-atom id))
+
 (defn- req
   ([body]
    {:ds @ds-atom :body-params body})
-  ([body user-id]
-   {:ds          @ds-atom
-    :body-params body
-    :headers     {"x-user-id" (str user-id)}})
-  ([body user-id path-params]
-   {:ds          @ds-atom
-    :body-params body
-    :headers     {"x-user-id" (str user-id)}
-    :path-params path-params}))
+  ([body session-account]
+   {:ds              @ds-atom
+    :body-params     body
+    :session-account session-account})
+  ([body session-account path-params]
+   {:ds              @ds-atom
+    :body-params     body
+    :session-account session-account
+    :path-params     path-params}))
 
 (defn- setup! []
   (account/setup-handler
     {:ds          @ds-atom
-     :body-params {:name  "Admin"
-                   :email "admin@test.com"}}))
+     :body-params {:name     "Admin"
+                   :email    "admin@test.com"
+                   :password "admin123pw"}}))
 
 (defn- create-cashier! []
   (account/create-account-handler
-    {:ds          @ds-atom
-     :body-params {:name  "Cashier"
-                   :email "cash@test.com"
-                   :role  "cashier"}
-     :headers     {"x-admin-id" "1"}}))
+    {:ds              @ds-atom
+     :body-params     {:name     "Cashier"
+                       :email    "cash@test.com"
+                       :role     "cashier"
+                       :password "cashier1pw"}
+     :session-account (admin-account)}))
 
 (defn- create-manager! []
   (account/create-account-handler
-    {:ds          @ds-atom
-     :body-params {:name  "Manager"
-                   :email "mgr@test.com"
-                   :role  "manager"}
-     :headers     {"x-admin-id" "1"}}))
+    {:ds              @ds-atom
+     :body-params     {:name     "Manager"
+                       :email    "mgr@test.com"
+                       :role     "manager"
+                       :password "manager1pw"}
+     :session-account (admin-account)}))
 
 ;; ==========================================================
 ;; POST /api/projects
@@ -70,15 +79,15 @@
   (testing "admin creates project, returns 201"
     (setup!)
     (let [resp (handler/create-project-handler
-                 (req {:name "Alpha"} 1))]
+                 (req {:name "Alpha"} (admin-account)))]
       (is (= 201 (:status resp)))
       (is (= "Alpha"
              (get-in resp [:body :project :name])))
       (is (= "active"
              (get-in resp [:body :project :status]))))))
 
-(deftest create-project-missing-user-header
-  (testing "returns 401 without X-User-Id"
+(deftest create-project-not-authenticated
+  (testing "returns 401 without session"
     (setup!)
     (let [resp (handler/create-project-handler
                  (req {:name "Alpha"}))]
@@ -89,7 +98,7 @@
     (setup!)
     (create-cashier!)
     (let [resp (handler/create-project-handler
-                 (req {:name "Alpha"} 2))]
+                 (req {:name "Alpha"} (account-by-id 2)))]
       (is (= 400 (:status resp))))))
 
 ;; ==========================================================
@@ -100,9 +109,9 @@
   (testing "lists created projects"
     (setup!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (handler/create-project-handler
-      (req {:name "Beta"} 1))
+      (req {:name "Beta"} (admin-account)))
     (let [resp (handler/list-projects-handler
                  {:ds @ds-atom})]
       (is (= 200 (:status resp)))
@@ -117,9 +126,9 @@
   (testing "admin archives project, returns 200"
     (setup!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (let [resp (handler/archive-project-handler
-                 (req {} 1 {:id "1"}))]
+                 (req {} (admin-account) {:id "1"}))]
       (is (= 200 (:status resp)))
       (is (= "archived"
              (get-in resp [:body :project :status]))))))
@@ -128,11 +137,11 @@
   (testing "archiving archived project returns 400"
     (setup!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (handler/archive-project-handler
-      (req {} 1 {:id "1"}))
+      (req {} (admin-account) {:id "1"}))
     (let [resp (handler/archive-project-handler
-                 (req {} 1 {:id "1"}))]
+                 (req {} (admin-account) {:id "1"}))]
       (is (= 400 (:status resp))))))
 
 ;; ==========================================================
@@ -144,9 +153,10 @@
     (setup!)
     (create-cashier!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (let [resp (handler/add-member-handler
-                 (req {:account-id 2} 1 {:id "1"}))]
+                 (req {:account-id 2}
+                      (admin-account) {:id "1"}))]
       (is (= 201 (:status resp)))
       (is (= "active"
              (get-in resp
@@ -157,11 +167,12 @@
     (setup!)
     (create-cashier!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (handler/add-member-handler
-      (req {:account-id 2} 1 {:id "1"}))
+      (req {:account-id 2} (admin-account) {:id "1"}))
     (let [resp (handler/add-member-handler
-                 (req {:account-id 2} 1 {:id "1"}))]
+                 (req {:account-id 2}
+                      (admin-account) {:id "1"}))]
       (is (= 400 (:status resp))))))
 
 ;; ==========================================================
@@ -173,18 +184,19 @@
     (setup!)
     (create-cashier!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (handler/add-member-handler
-      (req {:account-id 2} 1 {:id "1"}))
+      (req {:account-id 2} (admin-account) {:id "1"}))
     (let [resp (handler/remove-member-handler
-                 (req {} 1 {:id "1" :mid "1"}))]
+                 (req {} (admin-account)
+                      {:id "1" :mid "1"}))]
       (is (= 200 (:status resp)))
       (is (= "removed"
              (get-in resp
                      [:body :membership :status]))))))
 
-(deftest remove-member-missing-header
-  (testing "returns 401 without X-User-Id"
+(deftest remove-member-not-authenticated
+  (testing "returns 401 without session"
     (setup!)
     (let [resp (handler/remove-member-handler
                  {:ds          @ds-atom
@@ -201,11 +213,11 @@
     (create-cashier!)
     (create-manager!)
     (handler/create-project-handler
-      (req {:name "Alpha"} 1))
+      (req {:name "Alpha"} (admin-account)))
     (handler/add-member-handler
-      (req {:account-id 2} 1 {:id "1"}))
+      (req {:account-id 2} (admin-account) {:id "1"}))
     (handler/add-member-handler
-      (req {:account-id 3} 1 {:id "1"}))
+      (req {:account-id 3} (admin-account) {:id "1"}))
     (let [resp (handler/list-members-handler
                  {:ds          @ds-atom
                   :path-params {:id "1"}})]

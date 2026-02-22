@@ -4,6 +4,7 @@ target/
 .lsp/
 node_modules/
 resources/public/js/
+resources/public/css/
 .shadow-cljs/
 .nrepl-port
 .claude/settings.local.json

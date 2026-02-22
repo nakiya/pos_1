@@ -1,5 +1,6 @@
 (ns pos1.cell.account
-  (:require [mycelium.cell :as cell]
+  (:require [buddy.hashers :as hashers]
+            [mycelium.cell :as cell]
             [pos1.db :as db]))
 
 ;; ----------------------------------------------------------
@@ -14,27 +15,36 @@
                 (assoc data :can-setup true)))
    :schema  {:input  [:map
                       [:name :string]
-                      [:email :string]]
+                      [:email :string]
+                      [:password :string]]
              :output {:valid   [:map
                                 [:name :string]
                                 [:email :string]
+                                [:password :string]
                                 [:can-setup :boolean]]
                       :invalid [:map [:error :string]]}}})
 
 (defmethod cell/cell-spec :account/initialize-system [_]
   {:id      :account/initialize-system
-   :handler (fn [{:keys [db]} {:keys [name email] :as data}]
+   :handler (fn [{:keys [db]} {:keys [name email password]
+                                :as data}]
               (let [account (db/insert-account!
                               db
                               {:name       name
                                :email      email
                                :role       "admin"
                                :created-by nil})
-                    _       (db/mark-initialized! db)]
+                    _       (db/mark-initialized! db)
+                    _       (db/insert-credential!
+                              db
+                              {:account-id    (:id account)
+                               :password-hash
+                               (hashers/derive password)})]
                 (assoc data :account account)))
    :schema  {:input  [:map
                       [:name :string]
-                      [:email :string]]
+                      [:email :string]
+                      [:password :string]]
              :output [:map [:account :map]]}})
 
 ;; ----------------------------------------------------------
@@ -69,30 +79,39 @@
                       [:admin-id :int]
                       [:name :string]
                       [:email :string]
-                      [:role :string]]
+                      [:role :string]
+                      [:password :string]]
              :output {:valid   [:map
                                 [:admin :map]
                                 [:name :string]
                                 [:email :string]
-                                [:role :string]]
+                                [:role :string]
+                                [:password :string]]
                       :invalid [:map [:error :string]]}}})
 
 (defmethod cell/cell-spec :account/create-account [_]
   {:id      :account/create-account
-   :handler (fn [{:keys [db]} {:keys [admin name email role]
+   :handler (fn [{:keys [db]} {:keys [admin name email role
+                                       password]
                                 :as   data}]
               (let [account (db/insert-account!
                               db
                               {:name       name
                                :email      email
                                :role       role
-                               :created-by (:id admin)})]
+                               :created-by (:id admin)})
+                    _       (db/insert-credential!
+                              db
+                              {:account-id    (:id account)
+                               :password-hash
+                               (hashers/derive password)})]
                 (assoc data :account account)))
    :schema  {:input  [:map
                       [:admin :map]
                       [:name :string]
                       [:email :string]
-                      [:role :string]]
+                      [:role :string]
+                      [:password :string]]
              :output [:map [:account :map]]}})
 
 ;; ----------------------------------------------------------

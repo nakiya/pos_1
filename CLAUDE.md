@@ -38,8 +38,18 @@ Follow `docs/clojure-style.md` for naming, formatting, and idioms.
 clojure -M:dev
 ```
 
-Starts everything: backend on :3000 (hot reload), shadow-cljs
-watch, and a test watcher that auto-runs on file changes.
+Starts everything: backend on :3000 (hot reload), Tailwind CSS
+watcher, shadow-cljs watch, and a test watcher that auto-runs
+on file changes.
+
+### CSS (Tailwind v4 + DaisyUI v5)
+
+- Source: `src/app.css` (imports Tailwind + DaisyUI plugin)
+- Output: `resources/public/css/app.css` (generated, gitignored)
+- The dev server runs the Tailwind CLI watcher automatically
+- For standalone builds: `npm run css:build`
+- UI components use DaisyUI classes (`btn`, `badge`, `table`,
+  `alert`, `navbar`, `input`, `select`, `fieldset`)
 
 **Never stop the server to run tests, add deps, or reload code.**
 
@@ -139,8 +149,11 @@ checkpoint before moving on:
    pass before writing any HTTP or UI code.
 2. **Handler + Route** — verify with `clojure_eval` or curl:
    `curl -X POST http://localhost:3000/api/<resource> ...`
-3. **Event + View** — check the browser. Run `npm run e2e`
-   if E2E tests cover the feature.
+3. **Event + View** — check the browser.
+4. **E2E tests** — Write Playwright tests in `e2e/` covering
+   the feature's user-facing flows. Run `npm run e2e` and
+   ensure all tests pass before considering the feature done.
+   Every feature must have E2E coverage — this is not optional.
 
 If context is getting long, write progress notes to a
 scratch file (e.g. `notes/<feature>.md`) listing completed
