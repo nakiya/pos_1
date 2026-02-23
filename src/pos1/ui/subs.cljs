@@ -33,27 +33,3 @@
 
 (rf/reg-sub :create-form
   (fn [db _] (:create-form db)))
-
-(rf/reg-sub :projects
-  (fn [db _] (:projects db)))
-
-(rf/reg-sub :project-form
-  (fn [db _] (:project-form db)))
-
-(rf/reg-sub :selected-project
-  (fn [db _] (:selected-project db)))
-
-(rf/reg-sub :members
-  (fn [db _] (:members db)))
-
-(rf/reg-sub :add-member-form
-  (fn [db _] (:add-member-form db)))
-
-(rf/reg-sub :balance-sheet
-  (fn [db _] (:balance-sheet db)))
-
-(rf/reg-sub :entry-form
-  (fn [db _] (:entry-form db)))
-
-(rf/reg-sub :editing-entry
-  (fn [db _] (:editing-entry db)))

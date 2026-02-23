@@ -3,8 +3,6 @@
             [pos1.handler.account :as account]
             [pos1.handler.auth :as auth]
             [pos1.handler.health :as health]
-            [pos1.handler.balance-sheet :as balance-sheet]
-            [pos1.handler.project :as project]
             [pos1.workflow.auth :as auth-wf]
             [muuntaja.core :as m]
             [reitit.ring :as ring]
@@ -68,32 +66,7 @@
     ["/accounts/:id/disable"
      {:put {:handler account/disable-account-handler}}]
     ["/accounts/:id/enable"
-     {:put {:handler account/enable-account-handler}}]
-    ["/projects"
-     {:get  {:handler project/list-projects-handler}
-      :post {:handler project/create-project-handler}}]
-    ["/projects/:id/archive"
-     {:put {:handler project/archive-project-handler}}]
-    ["/projects/:id/members"
-     {:get    {:handler project/list-members-handler}
-      :post   {:handler project/add-member-handler}}]
-    ["/projects/:id/members/:mid"
-     {:delete {:handler
-               project/remove-member-handler}}]
-    ["/projects/:id/balance-sheet"
-     {:get {:handler
-            balance-sheet/get-balance-sheet-handler}}]
-    ["/projects/:id/balance-sheet/csv"
-     {:get {:handler
-            balance-sheet/export-csv-handler}}]
-    ["/projects/:id/balance-sheet/entries"
-     {:post {:handler
-             balance-sheet/post-entry-handler}}]
-    ["/projects/:id/balance-sheet/entries/:eid"
-     {:put    {:handler
-               balance-sheet/edit-entry-handler}
-      :delete {:handler
-               balance-sheet/delete-entry-handler}}]]])
+     {:put {:handler account/enable-account-handler}}]]])
 
 (defn app
   ([] (app nil))

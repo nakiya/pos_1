@@ -13,20 +13,30 @@ The primary flow for adding features:
    workflows to orchestrate the business logic.
 
 Allium specs are the source of truth for what a feature does.
-Read the existing specs (`spec/account.allium`,
-`spec/project.allium`) to understand the notation. Every
-entity, rule, and surface constraint in a spec maps directly
-to cells, workflows, and validations in the code.
+Read the existing spec (`spec/account.allium`) to understand
+the notation. Every entity, rule, and surface constraint in
+a spec maps directly to cells, workflows, and validations
+in the code.
 
-## Clojure MCP
+## REPL-Driven Development (clojure-mcp)
 
-If the `clojure-mcp` server is available, use its tools:
+The REPL is the primary verification method. Use `clojure_eval`
+to test code at every layer before moving on:
 
-- `clojure_eval` — verify behavior and explore namespaces in the live REPL
-- `clojure_edit` — fallback when the standard Edit tool fails on Clojure files
+- **DB function** — eval a query against the dev datasource
+- **Cell** — call `cell/cell-spec` with sample input, check
+  the returned `:handler` result
+- **Workflow** — run the workflow end-to-end, inspect the
+  result map for `:workflow/error`
+- **Handler** — eval a Ring request map through the handler fn
+- Always `(require '[ns] :reload)` after editing a file
+
+Other clojure-mcp tools:
+- `clojure_edit` — fallback when the standard Edit tool fails
+  on Clojure files
 - `paren_repair` — fix unbalanced delimiters after edits
-- `deps_list`, `deps_grep`, `deps_read` — explore dependencies
-- Prefer verifying code changes by evaluating them in the REPL
+- `deps_list`, `deps_grep`, `deps_read` — explore dependency
+  source code and find patterns in libraries
 
 ## Coding Style
 
@@ -39,8 +49,7 @@ clojure -M:dev
 ```
 
 Starts everything: backend on :3000 (hot reload), Tailwind CSS
-watcher, shadow-cljs watch, and a test watcher that auto-runs
-on file changes.
+watcher, and shadow-cljs watch.
 
 ### CSS (Tailwind v4 + DaisyUI v5)
 
@@ -126,12 +135,6 @@ the CLJS namespace and line number. Common causes: missing
 `require`, mismatched parens, or a JS interop typo. Fix the
 source file; shadow-cljs will recompile automatically.
 
-**Tests fail in the watcher** — Read the assertion output.
-The watcher reruns on every save, so fix the code and save
-again. Do not stop the server. If a test fails because of
-stale DB state, the test fixture is likely not resetting
-properly — check that it creates a fresh temp datasource.
-
 **Workflow returns `:workflow/error true`** — The `on-error`
 callback caught an exception inside a cell. The error message
 is in the `:error` key of the result map. Check the cell's
@@ -153,7 +156,7 @@ checkpoint before moving on:
 2. **Handler + Route** — verify with `clojure_eval` or curl:
    `curl -X POST http://localhost:3000/api/<resource> ...`
 3. **Event + View** — check the browser.
-4. **E2E tests** — Write Playwright tests in `e2e/` covering
+4. **E2E tests** — Write Playwright tests in `test/e2e/` covering
    the feature's user-facing flows. Run `npm run e2e` and
    ensure all tests pass before considering the feature done.
    Every feature must have E2E coverage — this is not optional.
@@ -163,10 +166,11 @@ scratch file (e.g. `notes/<feature>.md`) listing completed
 layers, open questions, and next steps. Read it back at the
 start of a resumed session.
 
-## Canonical Example: "Create Account" Feature
+## Canonical Example: "Account" Feature
 
-The account feature is the reference implementation. Read
-these files in order to understand the pattern for each layer:
+The account + auth features are the reference implementation.
+Read these files in order to understand the pattern for each
+layer:
 
 1. **SQL** — `resources/migrations/20260222000000-initial-schema.up.sql`
    Schema with CHECK constraints, REFERENCES, defaults.

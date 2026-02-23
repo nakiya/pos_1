@@ -13,13 +13,4 @@
    :login-form     {:email "" :password ""}
    :setup-form     {:name "" :email "" :password ""}
    :create-form    {:name "" :email "" :role "cashier"
-                    :password ""}
-   :projects       []
-   :project-form   {:name ""}
-   :selected-project nil
-   :members        []
-   :add-member-form {:account-id ""}
-   :balance-sheet   nil
-   :entry-form      {:date "" :description ""
-                     :amount "" :side "debit"}
-   :editing-entry   nil})
+                    :password ""}})

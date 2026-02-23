@@ -1,56 +1,142 @@
 # pos1
 
-A fullstack Clojure/ClojureScript quickstart template for experiments.
+A fullstack Clojure/ClojureScript quickstart template with
+authentication, role-based access control, and account
+management baked in.
 
-**Stack:** Ring + Jetty backend, Reitit routing, Muuntaja content negotiation, Reagent/re-frame frontend via shadow-cljs.
+**Stack:** Ring/Jetty, Reitit, Muuntaja, SQLite (next.jdbc),
+Mycelium workflows, Reagent/re-frame, Tailwind v4 + DaisyUI v5,
+Playwright E2E tests.
 
 ## Prerequisites
 
 - Java 11+ (JDK)
-- [Clojure CLI](https://clojure.org/guides/install_clojure) (`clojure` / `clj`)
-- Node.js + npm (for ClojureScript / shadow-cljs)
+- [Clojure CLI](https://clojure.org/guides/install_clojure)
+- Node.js + npm
 
 ## Quick start
 
 ```bash
-# 1. Install JS deps (React, shadow-cljs)
 npm install
-
-# 2. Start everything (backend + CLJS hot reload + test watcher)
 clojure -M:dev
 ```
 
-This single command starts:
-- Backend server at **http://localhost:3000** with hot reload
-- shadow-cljs watch for ClojureScript hot reload
-- Test watcher that auto-runs tests on file changes
+Opens **http://localhost:3000**. First visit shows a setup page
+to create the initial admin account. Starts:
+
+- Backend with hot reload
+- shadow-cljs watch (ClojureScript hot reload)
+- Tailwind CSS watcher
+
+## What's included
+
+- **System setup** — one-time admin account creation
+- **Auth** — login, logout, session persistence (Bearer tokens)
+- **Account management** — create, list, disable/enable (admin only)
+- **RBAC** — admin, cashier, manager, inventory_clerk, accountant roles
+- **Mycelium workflows** — cell-based business logic orchestration
+- **Malli validation** — schema-driven input validation in cells
+- **SQLite migrations** — via Migratus, auto-run on startup
 
 ## Project structure
 
 ```
 src/
   pos1/
-    core.clj            # -main entry point (prod)
-    server.clj           # Jetty server start/stop
-    router.clj           # Reitit routes & Ring handler
+    core.clj                 # -main entry point (prod)
+    server.clj               # Jetty start/stop + migrations
+    router.clj               # Reitit routes + middleware
+    db.clj                   # SQL queries (next.jdbc)
+    cell/
+      account.clj            # Account validation & action cells
+      auth.clj               # Auth cells (login, session)
+    workflow/
+      account.clj            # Account workflows (Mycelium DAGs)
+      auth.clj               # Auth workflows
     handler/
-      health.clj         # GET /api/health
+      health.clj             # GET /api/health
+      account.clj            # Account HTTP handlers
+      auth.clj               # Auth HTTP handlers
     ui/
-      app.cljs           # ClojureScript entry point (Reagent)
+      app.cljs               # ClojureScript entry point
+      db.cljs                # re-frame app-db schema
+      events.cljs            # re-frame events + HTTP effect
+      subs.cljs              # re-frame subscriptions
+      views.cljs             # Reagent components
+  app.css                    # Tailwind + DaisyUI source
 dev/
-  user.clj               # REPL convenience (start/stop/restart)
-  pos1/
-    dev.clj              # Dev lifecycle (server + shadow + test watcher)
+  user.clj                   # REPL helpers (start/stop/restart)
+  pos1/dev.clj               # Dev lifecycle
 test/
   pos1/
-    core_test.clj        # Placeholder test
-    router_test.clj      # Route & handler tests
+    handler/
+      account_test.clj       # Account handler tests
+      auth_test.clj          # Auth handler tests
+    workflow/
+      account_test.clj       # Account workflow tests
+    router_test.clj          # Route tests
+    core_test.clj            # Basic smoke test
+    e2e_server.clj           # Isolated E2E test server
+  e2e/
+    app.spec.js              # Playwright E2E tests
 resources/
+  migrations/                # SQL migrations (Migratus)
   public/
-    index.html           # SPA shell
-deps.edn                 # Clojure deps & aliases
-shadow-cljs.edn          # ClojureScript build config
-package.json             # JS dependencies (React)
+    index.html               # SPA shell
+spec/
+  account.allium             # Account domain spec
+  auth.allium                # Auth domain spec
+docs/
+  clojure-style.md           # Coding style guide
+```
+
+## Architecture
+
+Each feature flows through these layers:
+
+```
+UI view → re-frame event → HTTP → handler → workflow → cell → db → SQLite
+```
+
+| Layer    | File pattern                      | Responsibility       |
+|----------|-----------------------------------|----------------------|
+| SQL      | `resources/migrations/`           | Schema & constraints |
+| DB       | `src/pos1/db.clj`                 | Queries & inserts    |
+| Cell     | `src/pos1/cell/<domain>.clj`      | Single compute step  |
+| Workflow | `src/pos1/workflow/<domain>.clj`  | Orchestrate cells    |
+| Handler  | `src/pos1/handler/<domain>.clj`   | HTTP ↔ workflow      |
+| Route    | `src/pos1/router.clj`             | URL → handler map    |
+| Event    | `src/pos1/ui/events.cljs`         | HTTP calls & state   |
+| View     | `src/pos1/ui/views.cljs`          | Reagent components   |
+
+## API endpoints
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/` | — | SPA shell |
+| GET | `/api/health` | — | Status + initialization check |
+| POST | `/api/setup` | — | Create initial admin (once) |
+| POST | `/api/auth/login` | — | Login, returns Bearer token |
+| POST | `/api/auth/logout` | Bearer | End session |
+| GET | `/api/auth/session` | Bearer | Validate session |
+| POST | `/api/auth/change-password` | Bearer | Change own password |
+| POST | `/api/auth/reset-password` | Bearer | Admin resets another user's password |
+| GET | `/api/accounts` | Admin | List all accounts |
+| POST | `/api/accounts` | Admin | Create account |
+| PUT | `/api/accounts/:id/disable` | Admin | Disable account |
+| PUT | `/api/accounts/:id/enable` | Admin | Re-enable account |
+
+## Testing
+
+```bash
+# Backend tests (43 tests)
+clojure -M:test
+
+# E2E tests (17 tests, Playwright)
+npm run e2e
+
+# E2E with visible browser
+npm run e2e:headed
 ```
 
 ## Available aliases
@@ -58,101 +144,63 @@ package.json             # JS dependencies (React)
 | Alias | Command | Purpose |
 |-------|---------|---------|
 | `:dev` | `clojure -M:dev` | Start all dev services |
-| `:test` | `clojure -M:test` | Run tests once (CI) |
-| `:nrepl` | `clojure -M:nrepl` | Start an nREPL server |
+| `:test` | `clojure -M:test` | Run backend tests |
+| `:e2e` | `clojure -M:e2e` | Start isolated E2E server |
+| `:nrepl` | `clojure -M:nrepl` | Start nREPL server |
 
 ## REPL usage
 
-If you connect via nREPL (`:nrepl` alias or editor integration), you land in the `user` namespace with these helpers:
+Connect via nREPL (`:nrepl` alias or editor) to land in the
+`user` namespace:
 
 ```clojure
-(start)                             ;; start all dev services
-(start 4000)                        ;; start on a custom port
-(stop)                              ;; stop everything
-(restart)                           ;; restart everything
-(pos1.dev/run-tests)       ;; manually trigger tests
-```
-
-## API endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/` | Serves `index.html` (SPA shell) |
-| GET | `/api/health` | `{"status": "ok"}` |
-
-## Adding a new API route
-
-1. Create a handler namespace under `src/pos1/handler/`:
-
-```clojure
-(ns pos1.handler.greeting)
-
-(defn hello [_request]
-  {:status 200
-   :body   {:message "hello world"}})
-```
-
-2. Register it in [router.clj](src/pos1/router.clj) inside the `routes` function:
-
-```clojure
-["/api"
- ["/health"   {:get {:handler health/status}}]
- ["/greeting" {:get {:handler greeting/hello}}]]
-```
-
-3. Add a test in `test/pos1/` calling the handler directly with a request map.
-
-## Running tests
-
-Tests auto-run when files change in dev mode. To run once:
-
-```bash
-clojure -M:test
+(start)            ;; start all dev services
+(start 4000)       ;; start on custom port
+(stop)             ;; stop everything
+(restart)          ;; restart everything
 ```
 
 ## Creating a new project from this template
 
 ```bash
-# 1. Copy the template to a new directory
-cp -r /Users/dumrat/projects/quickstart ~/projects/my-new-project
-cd ~/projects/my-new-project
+# 1. Clone and rename
+cp -r pos1 ~/projects/myproject
+cd ~/projects/myproject
 
 # 2. Clean build artifacts
-rm -rf .cpcache .shadow-cljs .lsp .clj-kondo .portal node_modules \
-       resources/public/js .nrepl-port
+rm -rf .cpcache .shadow-cljs .lsp .clj-kondo node_modules \
+       resources/public/js resources/public/css/app.css \
+       .nrepl-port pos1.db pos1-e2e.db
 
-# 3. Rename the namespace (replace "myproject" with your name)
-#    Rename directories
+# 3. Rename directories
 mv src/pos1 src/myproject
 mv dev/pos1 dev/myproject
 mv test/pos1 test/myproject
 
-# 4. Find-and-replace the namespace prefix in all source files
-#    On macOS:
-grep -rl 'pos1' src/ dev/ test/ shadow-cljs.edn | \
+# 4. Find-and-replace namespace prefix
+grep -rl 'pos1' src/ dev/ test/ spec/ shadow-cljs.edn deps.edn | \
   xargs sed -i '' 's/pos1/myproject/g'
-#    On Linux (drop the ''):
-#    grep -rl 'pos1' src/ dev/ test/ shadow-cljs.edn | \
-#      xargs sed -i 's/pos1/myproject/g'
 
-# 5. Initialize a fresh git repo
+# 5. Fresh git repo
 rm -rf .git
 git init && git add -A && git commit -m "Initial commit from pos1"
 
-# 6. Install JS deps and start
+# 6. Install and start
 npm install
 clojure -M:dev
 ```
 
 ### Namespace rename checklist
 
-After the find-and-replace, verify these files reference your new namespace:
+After find-and-replace, verify these files reference your new namespace:
 
-- `src/myproject/core.clj` -- `(ns myproject.core ...)`
-- `src/myproject/server.clj` -- requires `myproject.router`
-- `src/myproject/router.clj` -- requires `myproject.handler.health`
-- `src/myproject/ui/app.cljs` -- `(ns myproject.ui.app)`
-- `dev/user.clj` -- requires `myproject.dev`
-- `dev/myproject/dev.clj` -- requires `myproject.server`
-- `test/myproject/router_test.clj` -- requires `myproject.router`
-- `shadow-cljs.edn` -- `:init-fn myproject.ui.app/init`
+- `src/myproject/core.clj`
+- `src/myproject/server.clj`
+- `src/myproject/router.clj`
+- `src/myproject/db.clj`
+- `src/myproject/ui/app.cljs`
+- `dev/user.clj`
+- `dev/myproject/dev.clj`
+- `test/myproject/e2e_server.clj`
+- `shadow-cljs.edn` — `:init-fn`
+- `deps.edn` — `:e2e` alias main-opts
