@@ -3,7 +3,7 @@
     "css:build": "npx @tailwindcss/cli -i src/app.css -o resources/public/css/app.css --minify",
     "css:watch": "npx @tailwindcss/cli -i src/app.css -o resources/public/css/app.css --watch",
     "js:build": "npx shadow-cljs release app",
-    "pree2e": "npm run js:build && npm run css:build",
+    "pree2e": "npm run js:build & npm run css:build & wait",
     "e2e": "npx playwright test",
     "e2e:headed": "npx playwright test --headed"
   },

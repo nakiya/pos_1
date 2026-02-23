@@ -101,3 +101,24 @@
         :total-debits  debits
         :total-credits credits
         :net-balance   (- debits credits)))))
+
+(defn get-balance-sheet-for-csv
+  "Returns the balance sheet with entries that include poster
+   names (for CSV export)."
+  [ds project-id]
+  (when-let [sheet (db/find-balance-sheet-by-project
+                     ds project-id)]
+    (let [entries (db/list-entries-with-names ds (:id sheet))
+          debits  (->> entries
+                       (filter #(= "debit" (:side %)))
+                       (map :amount)
+                       (reduce + 0.0))
+          credits (->> entries
+                       (filter #(= "credit" (:side %)))
+                       (map :amount)
+                       (reduce + 0.0))]
+      (assoc sheet
+        :entries       entries
+        :total-debits  debits
+        :total-credits credits
+        :net-balance   (- debits credits)))))

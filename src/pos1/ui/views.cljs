@@ -31,7 +31,9 @@
   (let [page    @(rf/subscribe [:page])
         ready?  @(rf/subscribe [:system-ready?])
         auth?   @(rf/subscribe [:authenticated?])
-        user    @(rf/subscribe [:current-user])]
+        user    @(rf/subscribe [:current-user])
+        role    (:role user)
+        admin?  (= "admin" role)]
     [:nav.navbar.bg-base-300
      [:div.navbar-start
       [:span.text-xl.font-bold.mr-8 "POS1"]
@@ -41,7 +43,7 @@
           {:class    (when (= page :setup) "btn-active")
            :on-click #(rf/dispatch [:navigate :setup])}
           "Setup"])
-       (when (and ready? auth?)
+       (when (and ready? auth? admin?)
          [:button.btn.btn-ghost.btn-sm.nav-btn
           {:class    (when (= page :accounts) "btn-active")
            :on-click #(rf/dispatch [:navigate :accounts])}
@@ -274,7 +276,9 @@
 
 (defn project-row
   [{:keys [id name status created-at]}]
-  (let [active? (= status "active")]
+  (let [active? (= status "active")
+        user    @(rf/subscribe [:current-user])
+        mgr?    (#{"admin" "manager"} (:role user))]
     [:tr {:key id}
      [:td id]
      [:td.project-name.link.link-primary.cursor-pointer
@@ -289,21 +293,24 @@
            status]]
      [:td created-at]
      [:td
-      (when active?
+      (when (and active? mgr?)
         [:button.btn.btn-error.btn-sm
          {:on-click #(rf/dispatch [:archive-project id])}
          "Archive"])]]))
 
 (defn projects-page []
   (let [projects @(rf/subscribe [:projects])
-        loading? @(rf/subscribe [:loading?])]
+        loading? @(rf/subscribe [:loading?])
+        user     @(rf/subscribe [:current-user])
+        mgr?     (#{"admin" "manager"} (:role user))]
     [:div.page
      [:div.flex.items-center.justify-between.mb-4
       [:h2.text-2xl.font-bold "Projects"]
-      [:button.btn.btn-primary
-       {:on-click #(rf/dispatch
-                     [:navigate :create-project])}
-       "New Project"]]
+      (when mgr?
+        [:button.btn.btn-primary
+         {:on-click #(rf/dispatch
+                       [:navigate :create-project])}
+         "New Project"])]
      (if (and loading? (empty? projects))
        [:p "Loading..."]
        [:table.table.table-zebra
@@ -377,7 +384,9 @@
         members  @(rf/subscribe [:members])
         accounts @(rf/subscribe [:accounts])
         form     @(rf/subscribe [:add-member-form])
-        loading? @(rf/subscribe [:loading?])]
+        loading? @(rf/subscribe [:loading?])
+        user     @(rf/subscribe [:current-user])
+        mgr?     (#{"admin" "manager"} (:role user))]
     (when project
       [:div.page
        [:div.flex.items-center.justify-between.mb-4
@@ -390,50 +399,53 @@
          {:on-click #(rf/dispatch [:navigate :projects])}
          "\u2190 Back"]]
 
-       ;; Add member form
-       [:div.card.bg-base-100.shadow-sm.p-5.mt-4.member-add
-        [:h3.font-semibold.mb-3 "Add Member"]
-        [:form.flex.items-end.gap-3
-         {:on-submit (fn [e]
-                       (.preventDefault e)
-                       (rf/dispatch [:submit-add-member]))}
-         [:fieldset.fieldset.flex-1
-          [:label.fieldset-label "Account"]
-          [:select.select.select-bordered.w-full
-           {:value     (:account-id form)
-            :on-change #(rf/dispatch
-                          [:update-add-member-form
-                           :account-id
-                           (.. % -target -value)])}
-           [:option {:value ""} "Select account..."]
-           (for [acct accounts
-                 :when (= (:status acct) "active")]
-             ^{:key (:id acct)}
-             [:option {:value (:id acct)}
-              (str (:name acct)
-                " (" (:email acct) ")")])]]
-         [:button.btn.btn-primary.btn-sm
-          {:type     "submit"
-           :disabled (or loading?
-                       (= "" (:account-id form)))}
-          "Add"]]]
+       ;; Add member form (manager only)
+       (when mgr?
+         [:div.card.bg-base-100.shadow-sm.p-5.mt-4.member-add
+          [:h3.font-semibold.mb-3 "Add Member"]
+          [:form.flex.items-end.gap-3
+           {:on-submit (fn [e]
+                         (.preventDefault e)
+                         (rf/dispatch [:submit-add-member]))}
+           [:fieldset.fieldset.flex-1
+            [:label.fieldset-label "Account"]
+            [:select.select.select-bordered.w-full
+             {:value     (:account-id form)
+              :on-change #(rf/dispatch
+                            [:update-add-member-form
+                             :account-id
+                             (.. % -target -value)])}
+             [:option {:value ""} "Select account..."]
+             (for [acct accounts
+                   :when (= (:status acct) "active")]
+               ^{:key (:id acct)}
+               [:option {:value (:id acct)}
+                (str (:name acct)
+                  " (" (:email acct) ")")])]]
+           [:button.btn.btn-primary.btn-sm
+            {:type     "submit"
+             :disabled (or loading?
+                         (= "" (:account-id form)))}
+            "Add"]]])
 
-       ;; Members table
-       [:h3.font-semibold.mt-6.mb-3 "Members"]
-       (if (empty? members)
-         [:p.text-sm.opacity-60 "No members yet"]
-         [:table.table.table-zebra
-          [:thead
-           [:tr
-            [:th "ID"]
-            [:th "Account"]
-            [:th "Status"]
-            [:th "Added"]
-            [:th "Actions"]]]
-          [:tbody
-           (for [m members]
-             ^{:key (:id m)}
-             [member-row (:id project) m])]])
+       ;; Members table (manager only)
+       (when mgr?
+         [:<>
+          [:h3.font-semibold.mt-6.mb-3 "Members"]
+          (if (empty? members)
+            [:p.text-sm.opacity-60 "No members yet"]
+            [:table.table.table-zebra
+             [:thead
+              [:tr
+               [:th "ID"]
+               [:th "Account"]
+               [:th "Status"]
+               [:th "Added"]
+               [:th "Actions"]]]
+             [:tbody
+              (for [m members]
+                ^{:key (:id m)}
+                [member-row (:id project) m])]])])
 
        ;; Balance sheet section
        [balance-sheet-section project]])))
@@ -503,7 +515,8 @@
        "Cancel"])]])
 
 (defn- entry-row [{:keys [id date description amount side
-                          posted-by posted-at]}]
+                          posted-by posted-at]}
+                  writer?]
   [:tr {:key id}
    [:td date]
    [:td description]
@@ -515,27 +528,36 @@
          side]]
    [:td posted-by]
    [:td posted-at]
-   [:td
-    [:div.flex.gap-1
-     [:button.btn.btn-sm.btn-outline
-      {:on-click #(rf/dispatch
-                    [:start-edit-entry
-                     {:id id :date date
-                      :description description
-                      :amount amount :side side}])}
-      "Edit"]
-     [:button.btn.btn-sm.btn-error
-      {:on-click #(rf/dispatch [:delete-entry id])}
-      "Delete"]]]])
+   (when writer?
+     [:td
+      [:div.flex.gap-1
+       [:button.btn.btn-sm.btn-outline
+        {:on-click #(rf/dispatch
+                      [:start-edit-entry
+                       {:id id :date date
+                        :description description
+                        :amount amount :side side}])}
+        "Edit"]
+       [:button.btn.btn-sm.btn-error
+        {:on-click #(rf/dispatch [:delete-entry id])}
+        "Delete"]]])])
 
 (defn balance-sheet-section [project]
   (let [sheet    @(rf/subscribe [:balance-sheet])
         form     @(rf/subscribe [:entry-form])
         editing  @(rf/subscribe [:editing-entry])
         loading? @(rf/subscribe [:loading?])
+        user     @(rf/subscribe [:current-user])
+        writer?  (#{"admin" "manager" "accountant"} (:role user))
         active?  (= "active" (:status project))]
     [:div
-     [:h3.font-semibold.mt-8.mb-3 "Balance Sheet"]
+     [:div.flex.items-center.justify-between.mt-8.mb-3
+      [:h3.font-semibold "Balance Sheet"]
+      (when (and sheet (seq (:entries sheet)))
+        [:button.btn.btn-sm.btn-outline
+         {:on-click #(rf/dispatch
+                       [:export-balance-sheet-csv])}
+         "Export CSV"])]
 
      ;; Totals
      (when sheet
@@ -547,8 +569,8 @@
         [:div [:strong "Net Balance: "]
          (.toFixed (or (:net-balance sheet) 0) 2)]])
 
-     ;; Post / Edit entry form (only on active projects)
-     (when active?
+     ;; Post / Edit entry form (only writers on active projects)
+     (when (and active? writer?)
        [:div.mb-4
         [:h4.font-medium.mb-2
          (if editing "Edit Entry" "Post Entry")]
@@ -568,11 +590,11 @@
           [:th "Side"]
           [:th "Posted By"]
           [:th "Posted At"]
-          (when active? [:th "Actions"])]]
+          (when (and active? writer?) [:th "Actions"])]]
         [:tbody
          (for [entry (:entries sheet)]
            ^{:key (:id entry)}
-           [entry-row entry])]])]))
+           [entry-row entry (and active? writer?)])]])]))
 
 ;; ----------------------------------------------------------
 ;; Root

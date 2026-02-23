@@ -83,6 +83,9 @@
     ["/projects/:id/balance-sheet"
      {:get {:handler
             balance-sheet/get-balance-sheet-handler}}]
+    ["/projects/:id/balance-sheet/csv"
+     {:get {:handler
+            balance-sheet/export-csv-handler}}]
     ["/projects/:id/balance-sheet/entries"
      {:post {:handler
              balance-sheet/post-entry-handler}}]

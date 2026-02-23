@@ -99,24 +99,49 @@
     (create-cashier!)
     (let [resp (handler/create-project-handler
                  (req {:name "Alpha"} (account-by-id 2)))]
-      (is (= 400 (:status resp))))))
+      (is (= 403 (:status resp))))))
 
 ;; ==========================================================
 ;; GET /api/projects
 ;; ==========================================================
 
 (deftest list-projects-returns-all
-  (testing "lists created projects"
+  (testing "admin lists created projects"
     (setup!)
     (handler/create-project-handler
       (req {:name "Alpha"} (admin-account)))
     (handler/create-project-handler
       (req {:name "Beta"} (admin-account)))
     (let [resp (handler/list-projects-handler
-                 {:ds @ds-atom})]
+                 (req {} (admin-account)))]
       (is (= 200 (:status resp)))
       (is (= 2 (count
                  (get-in resp [:body :projects])))))))
+
+(deftest list-projects-not-authenticated
+  (testing "returns 401 without session"
+    (setup!)
+    (let [resp (handler/list-projects-handler
+                 {:ds @ds-atom})]
+      (is (= 401 (:status resp))))))
+
+(deftest list-projects-cashier-sees-member-projects
+  (testing "cashier sees only projects they belong to"
+    (setup!)
+    (create-cashier!)
+    (handler/create-project-handler
+      (req {:name "Alpha"} (admin-account)))
+    (handler/create-project-handler
+      (req {:name "Beta"} (admin-account)))
+    ;; Add cashier (id 2) to Alpha (id 1) only
+    (handler/add-member-handler
+      (req {:account-id 2} (admin-account) {:id "1"}))
+    (let [resp (handler/list-projects-handler
+                 (req {} (account-by-id 2)))]
+      (is (= 200 (:status resp)))
+      (is (= 1 (count (get-in resp [:body :projects]))))
+      (is (= "Alpha"
+             (get-in resp [:body :projects 0 :name]))))))
 
 ;; ==========================================================
 ;; PUT /api/projects/:id/archive
@@ -208,7 +233,7 @@
 ;; ==========================================================
 
 (deftest list-members-returns-active
-  (testing "lists active members"
+  (testing "admin lists active members"
     (setup!)
     (create-cashier!)
     (create-manager!)
@@ -219,9 +244,26 @@
     (handler/add-member-handler
       (req {:account-id 3} (admin-account) {:id "1"}))
     (let [resp (handler/list-members-handler
-                 {:ds          @ds-atom
-                  :path-params {:id "1"}})]
+                 (req {} (admin-account) {:id "1"}))]
       (is (= 200 (:status resp)))
       (is (= 2 (count
                  (get-in resp
                          [:body :memberships])))))))
+
+(deftest list-members-not-authenticated
+  (testing "returns 401 without session"
+    (setup!)
+    (let [resp (handler/list-members-handler
+                 {:ds          @ds-atom
+                  :path-params {:id "1"}})]
+      (is (= 401 (:status resp))))))
+
+(deftest list-members-cashier-rejected
+  (testing "cashier cannot list members"
+    (setup!)
+    (create-cashier!)
+    (handler/create-project-handler
+      (req {:name "Alpha"} (admin-account)))
+    (let [resp (handler/list-members-handler
+                 (req {} (account-by-id 2) {:id "1"}))]
+      (is (= 403 (:status resp))))))

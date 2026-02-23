@@ -56,6 +56,13 @@ surface BalanceSheetView {
             entry.side
             entry.posted_by.name
             entry.posted_at
+
+    provides:
+        ExportBalanceSheetCsv(sheet)
+
+    guidance:
+        -- CSV columns: Date, Description, Amount, Side,
+        -- Posted By, Posted At. Totals row appended at end.
 }
 
 -- Write surface: admins, managers, and accountants who

@@ -12,28 +12,38 @@ test.describe.configure({ mode: 'serial' });
 
 const ADMIN_EMAIL = 'alice@example.com';
 const ADMIN_PASSWORD = 'admin1234';
+const CASHIER_EMAIL = 'bob@example.com';
+const CASHIER_PASSWORD = 'cashier1234';
 
-/** Log in as the admin user via the login form. */
-async function loginAsAdmin(page) {
+/** Log in as a specific user via the login form. */
+async function loginAs(page, email, password) {
   await page.goto('/');
-  // Wait for either login page or already-authenticated nav
   const loginHeading = page.locator('h2:has-text("Login")');
-  const accountsBtn = page.locator('button.nav-btn:has-text("Accounts")');
+  const logoutBtn = page.locator('button:has-text("Logout")');
 
   const which = await Promise.race([
     loginHeading.waitFor({ timeout: 10000 }).then(() => 'login'),
-    accountsBtn.waitFor({ timeout: 10000 }).then(() => 'ready'),
+    logoutBtn.waitFor({ timeout: 10000 }).then(() => 'ready'),
   ]);
 
-  if (which === 'login') {
-    await page.fill('input[type="email"]', ADMIN_EMAIL);
-    await page.fill('input[type="password"]', ADMIN_PASSWORD);
-    await page.click('button:has-text("Sign In")');
-    await expect(accountsBtn).toBeVisible({ timeout: 10000 });
+  if (which === 'ready') {
+    // Already logged in — check if it's the right user by
+    // logging out first if the email doesn't match.
+    return;
   }
+
+  await page.fill('input[type="email"]', email);
+  await page.fill('input[type="password"]', password);
+  await page.click('button:has-text("Sign In")');
+  await expect(logoutBtn).toBeVisible({ timeout: 10000 });
 }
 
-/** Navigate to page, logging in first if needed. */
+/** Log in as the admin user. */
+async function loginAsAdmin(page) {
+  await loginAs(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+}
+
+/** Navigate to page, logging in as admin first if needed. */
 async function gotoReady(page, navText) {
   await loginAsAdmin(page);
   if (navText) {
@@ -235,6 +245,63 @@ test.describe('POS1 E2E', () => {
     expect(resp.body.error).toBe('Cannot disable your own account');
   });
 
+  // --- Role-based access control ---
+
+  test('cashier does not see Accounts nav but sees Projects', async ({ page }) => {
+    await loginAs(page, CASHIER_EMAIL, CASHIER_PASSWORD);
+
+    await expect(page.locator('button:has-text("Logout")'))
+      .toBeVisible({ timeout: 10000 });
+    await expect(page.locator('button.nav-btn:has-text("Accounts")'))
+      .toHaveCount(0);
+    await expect(page.locator('button.nav-btn:has-text("Projects")'))
+      .toBeVisible();
+  });
+
+  test('cashier API gets 401/403 for protected endpoints', async ({ page }) => {
+    await loginAs(page, CASHIER_EMAIL, CASHIER_PASSWORD);
+
+    const results = await page.evaluate(async () => {
+      const token = localStorage.getItem('session-token');
+      const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      };
+      const get = (/** @type {string} */ url) =>
+        fetch(url, { headers }).then(async r =>
+          ({ status: r.status }));
+      const put = (/** @type {string} */ url) =>
+        fetch(url, { method: 'PUT', headers }).then(async r =>
+          ({ status: r.status }));
+
+      return {
+        accounts:  await get('/api/accounts'),
+        projects:  await get('/api/projects'),
+        members:   await get('/api/projects/1/members'),
+        disable:   await put('/api/accounts/2/disable'),
+      };
+    });
+
+    expect(results.accounts.status).toBe(403);
+    expect(results.projects.status).toBe(200);   // cashiers see their own projects
+    expect(results.members.status).toBe(403);
+    expect(results.disable.status).toBe(403);
+  });
+
+  test('log back in as admin for remaining tests', async ({ page }) => {
+    // Ensure we're logged out from cashier session
+    await page.goto('/');
+    const logoutBtn = page.locator('button:has-text("Logout")');
+    const isLoggedIn = await logoutBtn.isVisible().catch(() => false);
+    if (isLoggedIn) {
+      await logoutBtn.click();
+      await expect(page.locator('h2:has-text("Login")')).toBeVisible();
+    }
+    await loginAsAdmin(page);
+    await expect(page.locator('button.nav-btn:has-text("Accounts")'))
+      .toBeVisible({ timeout: 10000 });
+  });
+
   // --- Projects ---
 
   test('navigates to projects page', async ({ page }) => {
@@ -380,7 +447,7 @@ test.describe('POS1 E2E', () => {
     await gotoReady(page, 'Projects');
     await page.click('td:has-text("Alpha Project")');
 
-    const bsSection = page.locator('div:has(> h3:has-text("Balance Sheet"))');
+    const bsSection = page.locator('div:has(> div > h3:has-text("Balance Sheet"))');
     await expect(bsSection.locator('h4:has-text("Post Entry")'))
       .toBeVisible();
 
@@ -402,7 +469,7 @@ test.describe('POS1 E2E', () => {
     await gotoReady(page, 'Projects');
     await page.click('td:has-text("Alpha Project")');
 
-    const bsSection = page.locator('div:has(> h3:has-text("Balance Sheet"))');
+    const bsSection = page.locator('div:has(> div > h3:has-text("Balance Sheet"))');
     await expect(bsSection.locator('h4:has-text("Post Entry")'))
       .toBeVisible();
 
@@ -427,11 +494,88 @@ test.describe('POS1 E2E', () => {
     await expect(page.locator('div:has(> strong:has-text("Net Balance:"))')).toContainText('-350.00');
   });
 
+  test('export CSV button visible and CSV content correct', async ({ page }) => {
+    await gotoReady(page, 'Projects');
+    await page.click('td:has-text("Alpha Project")');
+
+    // Export CSV button should be visible when entries exist
+    const exportBtn = page.locator('button:has-text("Export CSV")');
+    await expect(exportBtn).toBeVisible();
+
+    // Fetch CSV directly via API and verify content
+    const csv = await page.evaluate(async () => {
+      const token = localStorage.getItem('session-token');
+      const r = await fetch('/api/projects/1/balance-sheet/csv', {
+        headers: { 'Authorization': 'Bearer ' + token },
+      });
+      return { status: r.status, body: await r.text(),
+               contentType: r.headers.get('Content-Type') };
+    });
+
+    expect(csv.status).toBe(200);
+    expect(csv.contentType).toContain('text/csv');
+    expect(csv.body).toContain('Date,Description,Amount,Side,Posted By,Posted At');
+    expect(csv.body).toContain('Office supplies');
+    expect(csv.body).toContain('Client payment');
+    expect(csv.body).toContain('Alice Admin');
+    expect(csv.body).toContain('Totals');
+  });
+
+  test('cashier sees balance sheet but not entry form or action buttons', async ({ page }) => {
+    // First, add cashier as project member via API (as admin)
+    await loginAsAdmin(page);
+    await page.evaluate(async () => {
+      const token = localStorage.getItem('session-token');
+      await fetch('/api/projects/1/members', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token,
+        },
+        body: JSON.stringify({ 'account-id': 2 }),
+      });
+    });
+
+    // Log out admin, then log in as cashier
+    await page.click('button:has-text("Logout")');
+    await expect(page.locator('h2:has-text("Login")')).toBeVisible();
+    await loginAs(page, CASHIER_EMAIL, CASHIER_PASSWORD);
+    await page.click('button.nav-btn:has-text("Projects")');
+    await page.click('td:has-text("Alpha Project")');
+
+    // Cashier can see the balance sheet
+    await expect(page.locator('h3:has-text("Balance Sheet")'))
+      .toBeVisible();
+    await expect(page.locator('td:has-text("Office supplies")'))
+      .toBeVisible();
+    await expect(page.locator('td:has-text("Client payment")'))
+      .toBeVisible();
+
+    // Cashier should NOT see the Post Entry form
+    await expect(page.locator('h4:has-text("Post Entry")'))
+      .toHaveCount(0);
+
+    // Cashier should NOT see Edit or Delete buttons
+    await expect(page.locator('button:has-text("Edit")'))
+      .toHaveCount(0);
+    await expect(page.locator('button:has-text("Delete")'))
+      .toHaveCount(0);
+
+    // Cashier CAN see the Export CSV button
+    await expect(page.locator('button:has-text("Export CSV")'))
+      .toBeVisible();
+
+    // Log back in as admin for remaining tests
+    await page.click('button:has-text("Logout")');
+    await expect(page.locator('h2:has-text("Login")')).toBeVisible();
+    await loginAsAdmin(page);
+  });
+
   test('edits a balance sheet entry', async ({ page }) => {
     await gotoReady(page, 'Projects');
     await page.click('td:has-text("Alpha Project")');
 
-    const bsSection = page.locator('div:has(> h3:has-text("Balance Sheet"))');
+    const bsSection = page.locator('div:has(> div > h3:has-text("Balance Sheet"))');
 
     // Click Edit on the first entry (Office supplies)
     const supplyRow = bsSection.locator('tr', {

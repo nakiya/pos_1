@@ -1,5 +1,6 @@
 (ns pos1.handler.balance-sheet
-  (:require [pos1.workflow.balance-sheet :as wf]))
+  (:require [clojure.string :as str]
+            [pos1.workflow.balance-sheet :as wf]))
 
 (defn- error-response
   "Builds an error HTTP response from a workflow result."
@@ -18,14 +19,18 @@
 
 (defn get-balance-sheet-handler
   "Returns the balance sheet with entries and totals."
-  [{:keys [ds path-params]}]
-  (let [project-id (parse-long (:id path-params))
-        sheet      (wf/get-balance-sheet ds project-id)]
-    (if sheet
-      {:status 200
-       :body   {:balance-sheet sheet}}
-      {:status 404
-       :body   {:error "Balance sheet not found"}})))
+  [{:keys [ds path-params] :as request}]
+  (let [uid (user-id request)]
+    (if-not uid
+      {:status 401
+       :body   {:error "Not authenticated"}}
+      (let [project-id (parse-long (:id path-params))
+            sheet      (wf/get-balance-sheet ds project-id)]
+        (if sheet
+          {:status 200
+           :body   {:balance-sheet sheet}}
+          {:status 404
+           :body   {:error "Balance sheet not found"}})))))
 
 ;; ----------------------------------------------------------
 ;; POST /api/projects/:id/balance-sheet/entries
@@ -97,3 +102,63 @@
           (error-response 400 result)
           {:status 200
            :body   {:deleted true}})))))
+
+;; ----------------------------------------------------------
+;; GET /api/projects/:id/balance-sheet/csv
+;; ----------------------------------------------------------
+
+(defn- escape-csv-field
+  "Escapes a CSV field per RFC 4180."
+  [v]
+  (let [s (str v)]
+    (if (re-find #"[,\"\n\r]" s)
+      (str \" (.replace s "\"" "\"\"") \")
+      s)))
+
+(defn- entries->csv
+  "Converts entries and totals to a CSV string."
+  [entries total-debits total-credits net-balance]
+  (let [header "Date,Description,Amount,Side,Posted By,Posted At"
+        rows   (mapv (fn [{:keys [date description amount
+                                   side poster-name posted-at]}]
+                       (str/join ","
+                         [(escape-csv-field date)
+                          (escape-csv-field description)
+                          (escape-csv-field (format "%.2f" amount))
+                          (escape-csv-field side)
+                          (escape-csv-field poster-name)
+                          (escape-csv-field posted-at)]))
+                 entries)
+        totals (str/join ","
+                 ["Totals" ""
+                  (escape-csv-field
+                    (str "D:" (format "%.2f" total-debits)
+                         " C:" (format "%.2f" total-credits)
+                         " Net:" (format "%.2f" net-balance)))
+                  "" "" ""])]
+    (str/join "\n" (concat [header] rows [totals]))))
+
+(defn export-csv-handler
+  "Returns the balance sheet as a downloadable CSV file."
+  [{:keys [ds path-params] :as request}]
+  (let [uid (user-id request)]
+    (if-not uid
+      {:status 401
+       :body   {:error "Not authenticated"}}
+      (let [project-id (parse-long (:id path-params))
+            sheet      (wf/get-balance-sheet-for-csv
+                         ds project-id)]
+        (if sheet
+          {:status  200
+           :headers {"Content-Type"
+                     "text/csv; charset=utf-8"
+                     "Content-Disposition"
+                     (str "attachment; filename=\"balance-sheet-"
+                          project-id ".csv\"")}
+           :body    (entries->csv
+                      (:entries sheet)
+                      (:total-debits sheet)
+                      (:total-credits sheet)
+                      (:net-balance sheet))}
+          {:status 404
+           :body   {:error "Balance sheet not found"}})))))

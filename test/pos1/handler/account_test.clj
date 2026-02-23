@@ -139,10 +139,31 @@
             :password "cashier1pw"}
            (admin-account)))
     (let [resp (handler/list-accounts-handler
-                 {:ds @ds-atom})]
+                 (req {} (admin-account)))]
       (is (= 200 (:status resp)))
       (is (= 2 (count
                   (get-in resp [:body :accounts])))))))
+
+(deftest list-accounts-not-authenticated
+  (testing "returns 401 without session"
+    (setup!)
+    (let [resp (handler/list-accounts-handler
+                 {:ds @ds-atom})]
+      (is (= 401 (:status resp))))))
+
+(deftest list-accounts-non-admin-rejected
+  (testing "cashier cannot list accounts"
+    (setup!)
+    (handler/create-account-handler
+      (req {:name     "Cashier"
+            :email    "c@t.com"
+            :role     "cashier"
+            :password "cashier1pw"}
+           (admin-account)))
+    (let [cashier (db/find-account-by-id @ds-atom 2)
+          resp    (handler/list-accounts-handler
+                    (req {} cashier))]
+      (is (= 403 (:status resp))))))
 
 ;; ==========================================================
 ;; PUT /api/accounts/:id/disable

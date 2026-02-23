@@ -1,5 +1,6 @@
 (ns pos1.handler.balance-sheet-test
   (:require [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing
                                   use-fixtures]]
             [pos1.db :as db]
@@ -100,8 +101,7 @@
     (handler/post-entry-handler
       (req (entry-body) (admin-account) {:id "1"}))
     (let [resp (handler/get-balance-sheet-handler
-                 {:ds          @ds-atom
-                  :path-params {:id "1"}})]
+                 (req {} (admin-account) {:id "1"}))]
       (is (= 200 (:status resp)))
       (is (= 1 (count
                  (get-in resp
@@ -114,9 +114,17 @@
   (testing "returns 404 for non-existent project"
     (setup!)
     (let [resp (handler/get-balance-sheet-handler
-                 {:ds          @ds-atom
-                  :path-params {:id "999"}})]
+                 (req {} (admin-account) {:id "999"}))]
       (is (= 404 (:status resp))))))
+
+(deftest get-balance-sheet-not-authenticated
+  (testing "returns 401 without session"
+    (setup!)
+    (create-project!)
+    (let [resp (handler/get-balance-sheet-handler
+                 {:ds          @ds-atom
+                  :path-params {:id "1"}})]
+      (is (= 401 (:status resp))))))
 
 ;; ==========================================================
 ;; POST /api/projects/:id/balance-sheet/entries
@@ -230,8 +238,7 @@
       (is (true? (get-in resp [:body :deleted]))))
     ;; verify entry is gone
     (let [resp (handler/get-balance-sheet-handler
-                 {:ds          @ds-atom
-                  :path-params {:id "1"}})]
+                 (req {} (admin-account) {:id "1"}))]
       (is (= 0 (count
                  (get-in resp
                          [:body :balance-sheet :entries])))))))
@@ -249,3 +256,64 @@
                  (req {} (account-by-id 2)
                       {:id "1" :eid "1"}))]
       (is (= 400 (:status resp))))))
+
+;; ==========================================================
+;; GET /api/projects/:id/balance-sheet/csv
+;; ==========================================================
+
+(deftest export-csv-success
+  (testing "returns CSV with header, entries, and totals"
+    (setup!)
+    (create-project!)
+    (add-member! 1)
+    (handler/post-entry-handler
+      (req (entry-body) (admin-account) {:id "1"}))
+    (let [resp (handler/export-csv-handler
+                 (req {} (admin-account) {:id "1"}))]
+      (is (= 200 (:status resp)))
+      (is (str/includes?
+            (get-in resp [:headers "Content-Type"])
+            "text/csv"))
+      (is (str/includes?
+            (get-in resp [:headers "Content-Disposition"])
+            "balance-sheet-1.csv"))
+      (let [body (:body resp)]
+        (is (str/includes?
+              body
+              "Date,Description,Amount,Side,Posted By,Posted At"))
+        (is (str/includes? body "Office supplies"))
+        (is (str/includes? body "Admin"))
+        (is (str/includes? body "Totals"))))))
+
+(deftest export-csv-escapes-commas
+  (testing "descriptions with commas are properly escaped"
+    (setup!)
+    (create-project!)
+    (add-member! 1)
+    (handler/post-entry-handler
+      (req {:date        "2026-02-22"
+            :description "Rent, utilities"
+            :amount      100.0
+            :side        "debit"}
+        (admin-account) {:id "1"}))
+    (let [resp (handler/export-csv-handler
+                 (req {} (admin-account) {:id "1"}))]
+      (is (= 200 (:status resp)))
+      (is (str/includes?
+            (:body resp) "\"Rent, utilities\"")))))
+
+(deftest export-csv-not-authenticated
+  (testing "returns 401 without session"
+    (setup!)
+    (create-project!)
+    (let [resp (handler/export-csv-handler
+                 {:ds          @ds-atom
+                  :path-params {:id "1"}})]
+      (is (= 401 (:status resp))))))
+
+(deftest export-csv-not-found
+  (testing "returns 404 for non-existent project"
+    (setup!)
+    (let [resp (handler/export-csv-handler
+                 (req {} (admin-account) {:id "999"}))]
+      (is (= 404 (:status resp))))))

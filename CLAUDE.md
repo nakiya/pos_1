@@ -55,6 +55,9 @@ on file changes.
 
 ## Testing
 
+- Run backend and E2E tests in parallel (background tasks)
+- When implementing a feature, write backend tests and E2E
+  tests in parallel since they are independent
 - Run tests: `clojure -M:test`
 - Tests live in `test/` mirroring `src/` structure
 - Test handlers by calling them directly with request maps, not by binding to a port

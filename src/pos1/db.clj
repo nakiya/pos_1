@@ -134,6 +134,22 @@
     ["SELECT * FROM projects ORDER BY id"]
     as-unqualified))
 
+(defn list-projects-for-account
+  "Returns active projects where the account is an active
+   member."
+  [ds account-id]
+  (jdbc/execute!
+    ds
+    ["SELECT p.* FROM projects p
+      JOIN project_memberships pm
+        ON pm.project_id = p.id
+      WHERE pm.account_id = ?
+        AND pm.status = 'active'
+        AND p.status = 'active'
+      ORDER BY p.id"
+     account-id]
+    as-unqualified))
+
 ;; ----------------------------------------------------------
 ;; Project membership queries
 ;; ----------------------------------------------------------
@@ -293,6 +309,20 @@
     ["SELECT * FROM balance_sheet_entries
       WHERE balance_sheet_id = ?
       ORDER BY date, id"
+     balance-sheet-id]
+    as-unqualified))
+
+(defn list-entries-with-names
+  "Returns all entries for a balance sheet with poster names
+   resolved from the accounts table."
+  [ds balance-sheet-id]
+  (jdbc/execute!
+    ds
+    ["SELECT e.*, a.name AS poster_name
+      FROM balance_sheet_entries e
+      JOIN accounts a ON a.id = e.posted_by
+      WHERE e.balance_sheet_id = ?
+      ORDER BY e.date, e.id"
      balance-sheet-id]
     as-unqualified))
 

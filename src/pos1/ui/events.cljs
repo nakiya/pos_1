@@ -46,6 +46,28 @@
                       (conj on-failure
                         {:error (.-message err)}))))))))
 
+(rf/reg-fx
+  :download-csv
+  (fn [{:keys [url headers filename]}]
+    (-> (js/fetch url (clj->js {:headers headers}))
+        (.then (fn [resp]
+                 (if (.-ok resp)
+                   (.blob resp)
+                   (throw (js/Error. "Download failed")))))
+        (.then (fn [blob]
+                 (let [obj-url (.createObjectURL js/URL blob)
+                       a       (.createElement js/document "a")]
+                   (set! (.-href a) obj-url)
+                   (set! (.-download a) filename)
+                   (.appendChild (.-body js/document) a)
+                   (.click a)
+                   (.removeChild (.-body js/document) a)
+                   (.revokeObjectURL js/URL obj-url))))
+        (.catch (fn [err]
+                  (rf/dispatch
+                    [:request-failure
+                     {:error (.-message err)}]))))))
+
 ;; ----------------------------------------------------------
 ;; Navigation
 ;; ----------------------------------------------------------
@@ -98,12 +120,18 @@
 (rf/reg-event-fx
   :check-session-success
   (fn [{:keys [db]} [_ resp]]
-    {:db       (assoc db
-                 :authenticated? true
-                 :current-user   (:account resp)
-                 :system-ready?  true
-                 :page           :accounts)
-     :dispatch [:fetch-accounts]}))
+    (let [user (:account resp)
+          role (:role user)]
+      {:db       (assoc db
+                   :authenticated? true
+                   :current-user   user
+                   :system-ready?  true
+                   :page           (if (= "admin" role)
+                                     :accounts
+                                     :projects))
+       :dispatch (if (= "admin" role)
+                   [:fetch-accounts]
+                   [:fetch-projects])})))
 
 (rf/reg-event-fx
   :check-session-failure
@@ -119,18 +147,16 @@
   :check-system-ready
   (fn [_ _]
     {:http {:method     :get
-            :url        "/api/accounts"
+            :url        "/api/health"
             :on-success [:check-system-ready-success]
             :on-failure [:check-system-ready-failure]}}))
 
 (rf/reg-event-db
   :check-system-ready-success
   (fn [db [_ resp]]
-    (let [accounts (:accounts resp)
-          ready?   (boolean (seq accounts))]
+    (let [ready? (boolean (:initialized resp))]
       (assoc db
         :system-ready? ready?
-        :accounts      accounts
         :page          (if ready? :login :setup)))))
 
 (rf/reg-event-db
@@ -161,17 +187,23 @@
 (rf/reg-event-fx
   :login-success
   (fn [{:keys [db]} [_ resp]]
-    (let [token (:token resp)]
+    (let [token (:token resp)
+          user  (:account resp)
+          role  (:role user)]
       (.setItem js/localStorage "session-token" token)
       {:db       (assoc db
                    :loading?       false
                    :authenticated? true
                    :session-token  token
-                   :current-user   (:account resp)
+                   :current-user   user
                    :system-ready?  true
                    :login-form     {:email "" :password ""}
-                   :page           :accounts)
-       :dispatch [:fetch-accounts]})))
+                   :page           (if (= "admin" role)
+                                     :accounts
+                                     :projects))
+       :dispatch (if (= "admin" role)
+                   [:fetch-accounts]
+                   [:fetch-projects])})))
 
 ;; ----------------------------------------------------------
 ;; Auth: logout
@@ -401,12 +433,14 @@
 (rf/reg-event-fx
   :select-project
   (fn [{:keys [db]} [_ project]]
-    {:db         (assoc db
-                   :selected-project project
-                   :page             :project-detail)
-     :dispatch-n [[:fetch-members (:id project)]
-                  [:fetch-accounts]
-                  [:fetch-balance-sheet (:id project)]]}))
+    (let [mgr? (#{"admin" "manager"}
+                 (get-in db [:current-user :role]))]
+      {:db         (assoc db
+                     :selected-project project
+                     :page             :project-detail)
+       :dispatch-n (cond-> [[:fetch-balance-sheet (:id project)]]
+                     mgr? (into [[:fetch-members (:id project)]
+                                 [:fetch-accounts]]))})))
 
 (rf/reg-event-fx
   :fetch-members
@@ -625,6 +659,22 @@
                    :loading? false
                    :success  "Entry deleted")
        :dispatch [:fetch-balance-sheet project-id]})))
+
+;; ----------------------------------------------------------
+;; Export balance sheet CSV
+;; ----------------------------------------------------------
+
+(rf/reg-event-fx
+  :export-balance-sheet-csv
+  (fn [{:keys [db]} _]
+    (let [project-id   (get-in db [:selected-project :id])
+          project-name (get-in db [:selected-project :name])]
+      {:download-csv
+       {:url      (str "/api/projects/" project-id
+                       "/balance-sheet/csv")
+        :headers  (auth-headers db)
+        :filename (str "balance-sheet-"
+                       project-name ".csv")}})))
 
 ;; ----------------------------------------------------------
 ;; Generic failure

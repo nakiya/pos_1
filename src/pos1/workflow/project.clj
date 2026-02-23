@@ -93,6 +93,11 @@
   [ds]
   (db/list-projects ds))
 
+(defn list-projects-for-account
+  "Returns active projects where the account is a member."
+  [ds account-id]
+  (db/list-projects-for-account ds account-id))
+
 (defn list-project-memberships
   "Returns active memberships for a project."
   [ds project-id]
